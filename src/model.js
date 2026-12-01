@@ -111,12 +111,15 @@ function importanceOf(c, re, dflt) {
 }
 
 function collegeStats(c) {
-  var app = 0, acc = 0, appW = 0, accW = 0;
+  var app = 0, acc = 0, appW = 0, accW = 0, skipped = 0;
   var y = c.y || {};
   Object.keys(y).forEach(function (k) {
     if (+k >= PENDING_CLASS) return;
     var v = y[k], w = +k >= 2023 ? 1.5 : 1;
-    var a = v[0] || 0, s = Math.min(v[1] || 0, a); // Naviance occasionally reports more admits than applications
+    var a = v[0] || 0, s = v[1] || 0;
+    // Some colleges (notably CUNY, which takes one application for many campuses) log more admits than
+    // applications. Those years can't give a rate, so they are left out.
+    if (s > a) { skipped += a; return; }
     app += a; acc += s; appW += w * a; accW += w * s;
   });
   var nat = c.p && num(c.p.rate) !== null ? c.p.rate / 100 : null;
@@ -127,13 +130,16 @@ function collegeStats(c) {
   var sats = (c.pts || []).map(function (p) { return p[1]; }).filter(function (v) { return v > 0; });
   var satCenter = sats.length >= 3 ? sats.reduce(function (a, b) { return a + b; }, 0) / sats.length
     : (sq && num(sq[0]) !== null ? (sq[0] + sq[1]) / 2 - 40 : 1450);
-  return { nApplied: app, nAccepted: acc, appW: appW, accW: accW, sithsRate: sithsRate, nationalRate: nat,
-    center: center, satCenter: satCenter };
+  // Unreliable = inconsistent years were dropped and too little clean history is left to trust.
+  var unreliable = skipped > 0 && app < 20;
+  return { nApplied: app, nAccepted: acc, appW: appW, accW: accW, sithsRate: unreliable ? null : sithsRate, nationalRate: nat,
+    center: center, satCenter: satCenter, unreliable: unreliable };
 }
 
 function baseRate(st, priorN) {
   var priorMean = st.nationalRate !== null ? st.nationalRate : 0.5;
   var n = st.nationalRate !== null ? priorN : 4;
+  if (st.unreliable) return priorMean; // SITHS history inconsistent: start from the national rate alone
   return (st.accW + n * priorMean) / (st.appW + n);
 }
 
@@ -157,9 +163,11 @@ function predict(student, c, params, norm) {
   var st = collegeStats(c);
   var sel = selectivity(st);
   var parts = {};
-  parts.base = logit(baseRate(st, params.priorN || 10));
+  parts.base = (params.icpt || 0) + (params.scale == null ? 1 : params.scale) * logit(baseRate(st, params.priorN || 10));
 
-  parts.gpa = norm.gpaHist !== null ? (params.slope0 + params.slopeSel * sel) * (norm.gpaHist - st.center) : 0;
+  var adj = collegeAdj(c, params);
+  parts.base += adj.a;
+  parts.gpa = norm.gpaHist !== null ? (params.slope0 + params.slopeSel * sel + adj.b) * (norm.gpaHist - st.center) : 0;
 
   var sat = satEquivalent(student);
   parts.test = 0;
@@ -223,37 +231,89 @@ function pointRows(colleges, priorN) {
   return rows;
 }
 
+/* Logistic fit of logit p = icpt + scale*off + slope0*xg + slopeSel*xg*sel + slopeSat*xs (Newton, small ridge
+ * toward the defaults). icpt/scale recalibrate the SITHS starting rate, which counts unreported outcomes as denials. */
 function fitRows(rows, priorN) {
-  var w = [DEFAULT_PARAMS.slope0, DEFAULT_PARAMS.slopeSel, DEFAULT_PARAMS.slopeSat], lam = 1;
-  for (var it = 0; it < 50; it++) {
-    var g = [0, 0, 0], H = [[lam, 0, 0], [0, lam, 0], [0, 0, lam]];
-    // ridge toward defaults
-    var d0 = [DEFAULT_PARAMS.slope0, DEFAULT_PARAMS.slopeSel, DEFAULT_PARAMS.slopeSat];
-    for (var a = 0; a < 3; a++) g[a] = lam * (w[a] - d0[a]);
+  var d0 = [DEFAULT_PARAMS.slope0, DEFAULT_PARAMS.slopeSel, DEFAULT_PARAMS.slopeSat, 0, 1];
+  var w = d0.slice(), lam = 1, K = 5;
+  for (var it = 0; it < 60; it++) {
+    var g = [], H = [];
+    for (var a = 0; a < K; a++) { g[a] = lam * (w[a] - d0[a]); H[a] = []; for (var b = 0; b < K; b++) H[a][b] = a === b ? lam : 0; }
     rows.forEach(function (r) {
-      var x = [r.xg, r.xg * r.sel, r.xs];
-      var pr = sigmoid(r.off + w[0] * x[0] + w[1] * x[1] + w[2] * x[2]);
-      var s = pr * (1 - pr);
-      for (var i = 0; i < 3; i++) { g[i] += (pr - r.y) * x[i]; for (var j = 0; j < 3; j++) H[i][j] += s * x[i] * x[j]; }
+      var x = [r.xg, r.xg * r.sel, r.xs, 1, r.off];
+      var z = 0; for (var i = 0; i < K; i++) z += w[i] * x[i];
+      var pr = sigmoid(z), s = pr * (1 - pr);
+      for (var i2 = 0; i2 < K; i2++) { g[i2] += (pr - r.y) * x[i2]; for (var j = 0; j < K; j++) H[i2][j] += s * x[i2] * x[j]; }
     });
-    var step = solve3(H, g);
-    w = [w[0] - step[0], w[1] - step[1], w[2] - step[2]];
-    if (Math.abs(step[0]) + Math.abs(step[1]) + Math.abs(step[2]) < 1e-7) break;
+    var step = solveLinear(H, g), size = 0;
+    for (var k = 0; k < K; k++) { w[k] -= step[k]; size += Math.abs(step[k]); }
+    if (size < 1e-7) break;
   }
-  return { slope0: w[0], slopeSel: w[1], slopeSat: w[2], priorN: priorN };
+  return { slope0: w[0], slopeSel: w[1], slopeSat: w[2], icpt: w[3], scale: w[4], priorN: priorN };
 }
 
-function solve3(A, b) {
-  var M = A.map(function (r, i) { return r.concat([b[i]]); });
-  for (var i = 0; i < 3; i++) {
-    var piv = i; for (var k = i + 1; k < 3; k++) if (Math.abs(M[k][i]) > Math.abs(M[piv][i])) piv = k;
+function solveLinear(A, b) {
+  var n = b.length, M = A.map(function (r, i) { return r.concat([b[i]]); });
+  for (var i = 0; i < n; i++) {
+    var piv = i; for (var k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[piv][i])) piv = k;
     var t = M[i]; M[i] = M[piv]; M[piv] = t;
-    for (var k2 = 0; k2 < 3; k2++) if (k2 !== i) {
+    for (var k2 = 0; k2 < n; k2++) if (k2 !== i) {
       var f = M[k2][i] / M[i][i];
-      for (var j = i; j < 4; j++) M[k2][j] -= f * M[i][j];
+      for (var j = i; j <= n; j++) M[k2][j] -= f * M[i][j];
     }
   }
-  return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
+  return M.map(function (r, i) { return r[n] / r[i]; });
+}
+
+/* ---------- per-college adjustment (shrunk toward the pooled model) ----------
+ * For a college with enough decided SITHS points, fit z = z_pooled + a + b*xg by ridge-penalized Newton.
+ * The penalties keep small samples close to the pooled model. */
+var ADJ_MIN_POINTS = 15, ADJ_LAMBDA = { a: 3, b: 30 };
+
+function fitAdjRows(rows, w) {
+  var a = 0, b = 0;
+  for (var it = 0; it < 40; it++) {
+    var ga = ADJ_LAMBDA.a * a, gb = ADJ_LAMBDA.b * b, haa = ADJ_LAMBDA.a, hab = 0, hbb = ADJ_LAMBDA.b;
+    rows.forEach(function (r) {
+      var p = sigmoid(logit(rowP(r, w)) + a + b * r.xg), s = p * (1 - p);
+      ga += p - r.y; gb += (p - r.y) * r.xg; haa += s; hab += s * r.xg; hbb += s * r.xg * r.xg;
+    });
+    var det = haa * hbb - hab * hab; if (!(det > 0)) break;
+    var da = (hbb * ga - hab * gb) / det, db = (haa * gb - hab * ga) / det;
+    a -= da; b -= db;
+    if (Math.abs(da) + Math.abs(db) < 1e-8) break;
+  }
+  return { a: a, b: b, n: rows.length };
+}
+
+function collegeAdj(c, params) {
+  if (c._adj && c._adjFor === params) return c._adj;
+  var rows = pointRows([c], params.priorN || DEFAULT_PARAMS.priorN);
+  var pos = rows.filter(function (r) { return r.y === 1; }).length;
+  var adj = rows.length >= ADJ_MIN_POINTS && pos > 0 && pos < rows.length ? fitAdjRows(rows, params) : { a: 0, b: 0, n: rows.length };
+  try { Object.defineProperty(c, '_adj', { value: adj, writable: true, configurable: true, enumerable: false });
+        Object.defineProperty(c, '_adjFor', { value: params, writable: true, configurable: true, enumerable: false }); } catch (e) { /* frozen object: skip cache */ }
+  return adj;
+}
+
+/* Within-college 5-fold check of the per-college adjustment on held-out applicants. */
+function validateAdj(colleges, params) {
+  var pooled = [], adjusted = [], ys = [];
+  colleges.forEach(function (c) {
+    var rows = pointRows([c], params.priorN || DEFAULT_PARAMS.priorN);
+    if (rows.length < ADJ_MIN_POINTS) return;
+    for (var f = 0; f < 5; f++) {
+      var tr = rows.filter(function (r, i) { return i % 5 !== f; }), te = rows.filter(function (r, i) { return i % 5 === f; });
+      var pos = tr.filter(function (r) { return r.y === 1; }).length;
+      var adj = tr.length >= ADJ_MIN_POINTS && pos > 0 && pos < tr.length ? fitAdjRows(tr, params) : { a: 0, b: 0 };
+      te.forEach(function (r) {
+        var p0 = rowP(r, params);
+        pooled.push(p0); adjusted.push(sigmoid(logit(p0) + adj.a + adj.b * r.xg)); ys.push(r.y);
+      });
+    }
+  });
+  var brier = function (arr) { return arr.reduce(function (s, p, i) { return s + (p - ys[i]) * (p - ys[i]); }, 0) / Math.max(1, arr.length); };
+  return { n: ys.length, pooledBrier: brier(pooled), adjustedBrier: brier(adjusted), pooledAuc: auc(pooled, ys), adjustedAuc: auc(adjusted, ys) };
 }
 
 function fitParams(colleges, priorN) {
@@ -261,7 +321,10 @@ function fitParams(colleges, priorN) {
   return fitRows(pointRows(colleges, priorN), priorN);
 }
 
-function rowP(r, w) { return sigmoid(r.off + w.slope0 * r.xg + w.slopeSel * r.xg * r.sel + w.slopeSat * r.xs); }
+function rowP(r, w) {
+  var ic = w.icpt || 0, sc = w.scale == null ? 1 : w.scale;
+  return sigmoid(ic + sc * r.off + w.slope0 * r.xg + w.slopeSel * r.xg * r.sel + w.slopeSat * r.xs);
+}
 
 function auc(ps, ys) {
   var pos = [], neg = [];
@@ -286,7 +349,17 @@ function validate(colleges, params) {
     test.forEach(function (r) { ps.push(rowP(r, w)); ys.push(r.y); base.push(sigmoid(r.off)); });
   }
   var brier = function (arr) { return arr.reduce(function (s, p, i) { return s + (p - ys[i]) * (p - ys[i]); }, 0) / Math.max(1, arr.length); };
-  return { n: ps.length, brier: brier(ps), auc: auc(ps, ys), baseBrier: brier(base), baseAuc: auc(base, ys) };
+  // Calibration: five equal-count bins of predicted probability -> mean predicted vs observed admit rate.
+  var order = ps.map(function (p, i) { return i; }).sort(function (a, b) { return ps[a] - ps[b]; });
+  var bins = [];
+  for (var b = 0; b < 5; b++) {
+    var idx = order.slice(Math.floor(b * order.length / 5), Math.floor((b + 1) * order.length / 5));
+    if (!idx.length) continue;
+    var mp = idx.reduce(function (s, i) { return s + ps[i]; }, 0) / idx.length;
+    var mo = idx.reduce(function (s, i) { return s + ys[i]; }, 0) / idx.length;
+    bins.push({ n: idx.length, predicted: mp, observed: mo });
+  }
+  return { n: ps.length, brier: brier(ps), auc: auc(ps, ys), baseBrier: brier(base), baseAuc: auc(base, ys), calibration: bins };
 }
 
 /* ---------- rankings join & suggestions ---------- */
@@ -400,8 +473,8 @@ function suggest(student, colleges, params, filters) {
 }
 
 if (typeof module !== 'undefined') module.exports = {
-  normName: normName, joinRankings: joinRankings, suggest: suggest, netCostFor: netCostFor, quality: quality,
+  normName: normName, nameVariants: nameVariants, joinRankings: joinRankings, suggest: suggest, netCostFor: netCostFor, quality: quality,
   INFLATION_PTS: INFLATION_PTS, DEFAULT_PARAMS: DEFAULT_PARAMS, IMPORTANCE: IMPORTANCE,
   normalizeStudent: normalizeStudent, apCapFor: apCapFor, ecScore: ecScore, satEquivalent: satEquivalent,
-  collegeStats: collegeStats, predict: predict, fitParams: fitParams, validate: validate, milesBetween: milesBetween,
+  collegeStats: collegeStats, predict: predict, fitParams: fitParams, validate: validate, validateAdj: validateAdj, collegeAdj: collegeAdj, milesBetween: milesBetween,
 };

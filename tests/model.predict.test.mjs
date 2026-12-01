@@ -71,6 +71,20 @@ test('ED boosts odds over RD', () => {
   assert.ok(M.predict(student({ plans: { x: 'ED' } }), c).p > M.predict(student(), c).p);
 });
 
+test('per-college adjustment steepens the GPA effect where the college\'s own points demand it', () => {
+  // Synthetic: admits only at GPA >= 97 -> much steeper than a mild pooled slope.
+  const pts = [];
+  for (let g = 92; g <= 99.5; g += 0.25) pts.push([g, 0, 0, g >= 97 ? 'accepted' : 'denied', 'RD', null]);
+  const c = college({ pts, p: { rate: 8, factors: [] } });
+  const params = { slope0: 0.1, slopeSel: 0, slopeSat: 0, icpt: 0, scale: 1, priorN: 10 };
+  const adj = M.collegeAdj(c, params);
+  assert.ok(adj.b > 0 && adj.n >= 15);
+  const lo = M.predict(student({ gpaCum: 94 }), c, params).p, hi = M.predict(student({ gpaCum: 98.5 }), c, params).p;
+  assert.ok(hi - lo > 0.3);
+  const v = M.validateAdj([c], params);
+  assert.ok(v.adjustedBrier < v.pooledBrier);
+});
+
 test('fitParams recovers a positive GPA slope on synthetic points', () => {
   // points: higher gpa -> accepted
   const pts = [];

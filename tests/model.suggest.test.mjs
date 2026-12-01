@@ -59,9 +59,12 @@ test('ranksJoin: SUNY / CUNY suffix variants match', () => {
   assert.equal(c[0].niche.rank, 80); assert.equal(c[0].usnews.rank, 71); assert.equal(c[1].niche.rank, 90);
 });
 
-test('admits never exceed applications in the SITHS rate', () => {
-  const s = M.collegeStats(college('X', 'NY', 49, 0, { y: { 2024: [10, 25, 0] } }));
-  assert.ok(s.sithsRate <= 1 && s.nAccepted === 10);
+test('years with more admits than applications are dropped and the college is flagged', () => {
+  const s = M.collegeStats(college('X', 'NY', 49, 0, { y: { 2023: [10, 25, 0], 2024: [10, 4, 0] } }));
+  assert.equal(s.nApplied, 10); assert.equal(s.nAccepted, 4);
+  assert.equal(s.unreliable, true); assert.equal(s.sithsRate, null);
+  const ok = M.collegeStats(college('Z', 'NY', 49, 0, { y: { 2023: [100, 40, 0], 2024: [100, 120, 0] } }));
+  assert.equal(ok.unreliable, false); assert.equal(ok.nApplied, 100);
 });
 
 test('ranksJoin: name normalization handles punctuation, "The", reordering, St./Saint', () => {

@@ -10,6 +10,19 @@
   var colleges = joinRankings(RAW, typeof NICHE !== 'undefined' ? NICHE : [], typeof USNEWS !== 'undefined' ? USNEWS : null);
   var byU = {}; colleges.forEach(function (c) { byU[c.u] = c; });
   var byName = {}; colleges.forEach(function (c) { byName[c.n.toLowerCase()] = c; });
+  // Loose lookup for typed / imported names ("Binghamton University" -> "Binghamton University, State University of New York").
+  var byLoose = {};
+  colleges.forEach(function (c) { nameVariants(c.n).forEach(function (v) { var k = normName(v); (byLoose[k] = byLoose[k] || []).push(c); }); });
+  function findCollege(name) {
+    var s = String(name || '').trim(); if (!s) return null;
+    if (byName[s.toLowerCase()]) return byName[s.toLowerCase()];
+    var vs = nameVariants(s);
+    for (var i = 0; i < vs.length; i++) {
+      var hits = (byLoose[normName(vs[i])] || []).filter(function (c, j, a) { return a.indexOf(c) === j; });
+      if (hits.length === 1) return hits[0];
+    }
+    return null;
+  }
   var BOROUGHS = { 'Staten Island': [40.5795, -74.1502], 'Brooklyn': [40.6782, -73.9442], 'Manhattan': [40.7831, -73.9712], 'Queens': [40.7282, -73.7949], 'Bronx': [40.8448, -73.8648] };
   var INCOME = [['', 'Prefer not to say'], [25000, 'Under $30k'], [40000, '$30k–48k'], [60000, '$48k–75k'], [90000, '$75k–110k'], [150000, 'Over $110k']];
   var PART_LABEL = { base: 'SITHS history at this college', gpa: 'Your GPA vs. past SITHS applicants', test: 'Test score', rigor: 'Course rigor', ec: 'Activities', local: 'Residency', firstGen: 'First-generation', legacy: 'Legacy', plan: 'Early Decision / Early Action' };
@@ -29,7 +42,7 @@
   function withGeo(s) { var b = BOROUGHS[s.borough]; var o = Object.assign({}, s); if (b && (s.state || 'NY') === 'NY') { o.lat = b[0]; o.lon = b[1]; } o.income = s.income === '' ? null : +s.income; return o; }
 
   /* ---------- header & roster ---------- */
-  $('#dataStatus').textContent = RAW.length ? (RAW.length + ' colleges · ' + (typeof FIT_REPORT !== 'undefined' && FIT_REPORT ? 'model checked on ' + FIT_REPORT.n + ' past applicants' : 'default model weights')) : '';
+  $('#dataStatus').textContent = RAW.length ? (RAW.length + ' colleges · ' + (typeof FIT_REPORT !== 'undefined' && FIT_REPORT ? 'calibrated on ' + FIT_REPORT.n.toLocaleString() + ' past SITHS applicants who reported test scores' : 'default model weights')) : '';
   if (!RAW.length) { $('#noData').classList.remove('hidden'); }
   var theme = store('sithsTheme'); if (theme) document.documentElement.setAttribute('data-theme', theme);
   $('#themeBtn').onclick = function () {
@@ -60,7 +73,7 @@
         var st = Object.assign(blankStudent(s.name), s);
         st.colleges = []; st.plans = {};
         (s.collegeNames || []).forEach(function (cn) {
-          var c = byName[cn.name.toLowerCase()];
+          var c = findCollege(cn.name);
           if (c) { st.colleges.push(c.u); st.plans[c.u] = cn.plan; } else unknown.push(cn.name);
         });
         delete st.collegeNames;
@@ -201,7 +214,7 @@
   }
 
   function addCollege(name) {
-    var s = cur(), v = typeof name === 'string' ? name : $('#colPick').value.trim(), c = byName[v.toLowerCase()];
+    var s = cur(), v = typeof name === 'string' ? name : $('#colPick').value.trim(), c = findCollege(v);
     if (!c) { if (typeof name !== 'string') showNotice('"' + v + '" is not in the SITHS Naviance data. Pick a name from the list.'); return; }
     if (s.colleges.indexOf(c.u) < 0) s.colleges.push(c.u);
     if (typeof name !== 'string') $('#colPick').value = '';
@@ -234,7 +247,8 @@
     var st = r.stats, bits = [];
     bits.push([c.p.city, c.p.st].filter(Boolean).join(', '));
     if (st.nationalRate !== null) bits.push(Math.round(st.nationalRate * 100) + '% admit overall');
-    if (st.nApplied) bits.push('SITHS ' + st.nAccepted + ' of ' + st.nApplied + ' admitted');
+    if (st.unreliable) bits.push('SITHS counts inconsistent');
+    else if (st.nApplied) bits.push('SITHS ' + st.nAccepted + ' of ' + st.nApplied + ' admitted');
     if (c.niche) bits.push('Niche ' + c.niche.grade.replace(' minus', '−'));
     if (c.usnews) bits.push('US News #' + c.usnews.rank + (c.usnews.list === 'liberalArts' ? ' LAC' : ''));
     if (r.miles != null) bits.push(Math.round(r.miles) + ' mi');
@@ -245,7 +259,8 @@
     var why = Object.keys(PART_LABEL).filter(function (k) { return k !== 'base' && Math.abs(r.parts[k]) > 1e-6; }).map(function (k) {
       var d = pp(r, k) * 100; return '<tr><td>' + PART_LABEL[k] + '</td><td class="d">' + (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(0) + ' pts</td></tr>';
     }).join('');
-    var base = r.stats.nApplied ? 'Starting point: ' + Math.round(1 / (1 + Math.exp(-r.parts.base)) * 100) + '% (SITHS history blended with the national rate).' : 'No SITHS history — starting from the national rate.';
+    var base = r.stats.unreliable ? 'Naviance shows more SITHS admits than applications here (common for CUNY, which uses one application for several campuses), so this starts from the college\'s overall admit rate of ' + Math.round(1 / (1 + Math.exp(-r.parts.base)) * 100) + '% and is less certain than other rows.'
+      : r.stats.nApplied ? 'Starting point: ' + Math.round(1 / (1 + Math.exp(-r.parts.base)) * 100) + '% (SITHS history blended with the national rate).' : 'No SITHS history — starting from the national rate.';
     var plan = (s.plans || {})[c.u];
     return '<li><div class="row"><div><div class="name">' + esc(c.n) + '<span class="chip ' + r.bucket + '">' + r.bucket + '</span>' + (plan && plan !== 'RD' ? ' <span class="muted">' + esc(plan) + '</span>' : '') + '</div>' +
       '<div class="meta">' + esc(collegeMeta(c, r)) + '</div></div>' +

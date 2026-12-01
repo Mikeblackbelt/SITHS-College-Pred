@@ -90,7 +90,8 @@ async function findScholarships(apiKey, student, collegeNames) {
     break;
   }
   if (data.stop_reason === 'refusal') throw new Error('The request was declined. Try removing optional details and search again.');
-  var text = (data.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('\n');
+  // Citations split one answer into several text blocks; join without separators so JSON strings stay intact.
+  var text = (data.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
   var items = extractScholarshipJson(text);
   return { items: items, note: items.length ? '' : 'No scholarships could be read from the response.' };
 }
