@@ -1,0 +1,69 @@
+# SITHS College Predictor
+
+Admission-odds estimates for Staten Island Technical High School students, calibrated on past SITHS
+applicants from Naviance. Several students at once, reach / target / safety suggestions, and a Claude-powered
+scholarship search. Built for a CS-class hackathon. A temporary HTML page now; a Google Apps Script port follows review.
+
+> Estimates, not promises. The data is SITHS's own history plus public rankings, and the model is simple on purpose.
+
+## What it uses
+
+| Source | What | Where |
+|---|---|---|
+| Naviance (scraped from a logged-in student session) | SITHS applied / accepted / enrolled per class year, accepted-student GPA & test quartiles, individual test-reporting applicants, college profiles (admit rate, cost by income, majors, merit scholarships, admission-factor importance) | `data/colleges.json` — **gitignored** |
+| Niche | Overall grade and rank (2027 Best Colleges list) | `data/niche.json` — gitignored |
+| U.S. News | 2027 National Universities and Liberal Arts ranks, from secondary sources | `data/usnews.json` — gitignored |
+| SITHS 2026-27 Course Guide | Course catalog and AP placement by grade | `src/courses.js` |
+
+The repo is public; the scraped data never is. `data/` and `dist/` are in `.gitignore`.
+
+## How a number is made
+
+All of it is in `src/model.js` (plain JS, runs unchanged in the browser, Node and Apps Script).
+
+1. **Grade inflation.** School years before 2025-26 were about 2 points inflated. Every past application used only
+   those years, so history stays on the inflated scale and a student's grades from 2025-26 onward get **+2**.
+   With only a cumulative GPA, the shift is prorated by how many of grades 9–11 fall in 2025-26 or later.
+2. **Starting point.** SITHS's own admit rate at that college (recent classes weighted 1.5×; the class of 2027 is
+   excluded because decisions are pending), blended with the college's national rate so small samples don't swing wildly.
+3. **GPA and tests.** Distance from the average SITHS applicant to that college, with a slope fitted on every
+   test-reporting SITHS applicant pooled across colleges and steeper at more selective schools. A test score below the
+   usual range is ignored at test-optional colleges, since the student wouldn't send it.
+4. **Labelled adjustments** (heuristics, not fitted), each scaled by how important the college says the factor is
+   and by selectivity: course rigor (APs taken vs. the SITHS caps 0 / 2 (+1 for AP Precalc after Algebra II) / 4 / 4,
+   plus Multivariable Calc, SERP and college courses), activities (level × role × years), residency (only for students
+   outside NY — NYC residency is already in SITHS history), first-generation, legacy, ED / EA.
+5. **Race and ethnicity are never used for odds** (race-conscious admissions ended with *SFFA v. Harvard*, 2023).
+   They're optional and used only to match scholarships.
+6. **Buckets:** reach under 25%, target 25–65%, safety over 65%. A college admitting under 15% overall is always a reach.
+
+`npm run fit` refits the slopes and reports 5-fold cross-validation (folds split by college) against the
+SITHS-rate-only baseline; results are written to `src/params.js` and shown in the page header.
+
+## Run it
+
+```bash
+npm test                 # unit tests (synthetic data only)
+npm run fit              # fit slopes on data/colleges.json -> src/params.js
+npm run build            # data/*.json -> data/bundle.js + dist/index.html (single file)
+```
+
+Open `dist/index.html`, or serve the repo root (`python -m http.server`) and open `src/app.html`.
+
+Student entries stay in the browser's local storage. CSV import/export columns:
+`name, gradYear, gpa_9, gpa_10, gpa_11, gpa_12, gpaCum, sat, act, state, borough, firstGen, income, major, courses, ecs, colleges`
+(see `src/csv.js` for the list formats, and `examples/sample_students.csv`).
+
+## Scholarships
+
+The page calls the Claude API (`claude-opus-5-5` with the web-search tool) straight from the browser using a key
+the user pastes in; the key stays in that browser's local storage. The prompt carries profile attributes only — never
+the student's name. Results list only scholarships whose official page was found. Merit scholarships Naviance lists
+for each college on the student's list are shown too, offline.
+
+## Limits worth knowing
+
+- Naviance shows individual points only for applicants who reported a test score, and without class years, so the
+  slope is fitted on that subset.
+- Rigor, activities and the other adjustments are judgment calls with documented sizes, not learned from data.
+- U.S. News ranks below #100 (national) and #49 (liberal arts) come from one secondary source.

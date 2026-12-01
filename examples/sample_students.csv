@@ -1,0 +1,3 @@
+name,gradYear,gpa_9,gpa_10,gpa_11,gpa_12,gpaCum,sat,act,state,borough,firstGen,income,major,courses,ecs,colleges
+Sample A,2027,95.2,96.1,94.8,,,1510,,NY,Staten Island,,90000,Engineering,"10:AP World History A 3 & 4; 10:AP Physics 1; 11:AP US History; 11:AP Calculus BC; 11:AP Chemistry; 11:Science Engineering Research Program (SERP)","Robotics Team|captain|state|3; Math Team|member|regional|3; Hospital volunteer|member|school|2","Cornell University|ED; Binghamton University|RD; Stony Brook University|RD"
+Sample B,2028,92.5,93.0,,,,,,NY,Brooklyn,yes,40000,Biological and Biomedical Sciences,"10:AP World History A 3 & 4; 10:AP Computer Science Principles","Key Club|officer|school|2; Track|member|city|2","Hunter College|RD; Macaulay Honors College|RD"
