@@ -74,7 +74,8 @@ function normalizeStudent(s) {
   });
   var apRatio = caps > 0 ? aps / caps : 0.5;
   var adv = courses.filter(isAdv).length;
-  var rigor = clamp(0.7 * apRatio + Math.min(0.3, 0.1 * adv), 0, 1);
+  // No courses entered -> rigor unknown (null), treated as neutral rather than as "no APs".
+  var rigor = courses.length ? clamp(0.7 * apRatio + Math.min(0.3, 0.1 * adv), 0, 1) : null;
   return { gpaHist: gpaHist, rigor: rigor, aps: aps, apCaps: caps, adv: adv, warnings: warnings };
 }
 
@@ -169,7 +170,7 @@ function predict(student, c, params, norm) {
   // Labelled heuristic adjustments, scaled by the college's stated factor importance and by selectivity
   // (soft factors barely move admits at an 85% school).
   var soft = clamp(sel, 0.2, 1);
-  parts.rigor = MAX_SHIFT.rigor * importanceOf(c, /rigor/i, 0.6) * (norm.rigor - 0.5) * 2 * soft;
+  parts.rigor = norm.rigor === null ? 0 : MAX_SHIFT.rigor * importanceOf(c, /rigor/i, 0.6) * (norm.rigor - 0.5) * 2 * soft;
   var hasEcs = student.ecs && student.ecs.length;
   parts.ec = hasEcs ? MAX_SHIFT.ec * importanceOf(c, /extracurricular/i, 0.3) * (ecScore(student.ecs) - 0.5) * 2 * soft : 0;
 

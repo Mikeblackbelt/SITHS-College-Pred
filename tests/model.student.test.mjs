@@ -38,6 +38,10 @@ test('precalcBonus: AP Precalc in 10th after Algebra II raises the 10th-grade ca
   assert.equal(M.apCapFor(11, withPre), 4);
 });
 
+test('noCourses: rigor is unknown (null), not zero', () => {
+  assert.equal(M.normalizeStudent({ gradYear: 2027, gpaCum: 95, courses: [] }).rigor, null);
+});
+
 test('more APs and advanced courses raise rigor', () => {
   const lo = M.normalizeStudent({ gradYear: 2027, gpaCum: 95, courses: [{ name: 'AP US History', grade: 11, ap: true }] });
   const hi = M.normalizeStudent({ gradYear: 2027, gpaCum: 95, courses: [

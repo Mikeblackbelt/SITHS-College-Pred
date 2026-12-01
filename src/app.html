@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SITHS College Odds</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">
+<style>
+:root {
+  --harbor: #12355b; --ferry: #f26b21; --slate: #e8edf1; --paper: #ffffff; --ink: #17202b; --mist: #5f6f7f;
+  --line: #cfd8e0; --reach: #3b4ba8; --target: #d9590f; --safety: #1d7f68; --warn: #9a3412; --warnbg: #fff4e8;
+  --tick: #17202b; --barbg: #e3e9ee;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --harbor: #9cc3ea; --ferry: #ff8a4c; --slate: #0f1720; --paper: #172230; --ink: #e6edf3; --mist: #9aabbb;
+  --line: #2b3a4a; --reach: #8f9cf0; --target: #ff9a5c; --safety: #5cc9a8; --warn: #ffb27a; --warnbg: #2b1f14;
+  --tick: #e6edf3; --barbg: #243344;
+} }
+:root[data-theme="dark"] {
+  --harbor: #9cc3ea; --ferry: #ff8a4c; --slate: #0f1720; --paper: #172230; --ink: #e6edf3; --mist: #9aabbb;
+  --line: #2b3a4a; --reach: #8f9cf0; --target: #ff9a5c; --safety: #5cc9a8; --warn: #ffb27a; --warnbg: #2b1f14;
+  --tick: #e6edf3; --barbg: #243344;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--slate); color: var(--ink); font: 16px/1.5 Barlow, system-ui, sans-serif; }
+h1, h2, h3 { font-family: "Barlow Condensed", Barlow, sans-serif; color: var(--harbor); margin: 0; letter-spacing: .01em; }
+h1 { font-size: 2rem; font-weight: 700; }
+h2 { font-size: 1.45rem; font-weight: 600; margin-bottom: .5rem; }
+h3 { font-size: 1.1rem; font-weight: 600; margin: 1rem 0 .4rem; }
+a { color: var(--harbor); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--paper); border-radius: 6px; padding: .35rem .8rem; }
+button.primary { background: var(--ferry); border-color: var(--ferry); color: #fff; font-weight: 600; }
+button.ghost { border-color: transparent; background: transparent; color: var(--mist); }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--ferry); outline-offset: 2px; }
+input, select { border: 1px solid var(--line); background: var(--paper); border-radius: 6px; padding: .3rem .5rem; min-width: 0; }
+input[type=number] { width: 6.5rem; }
+label { display: flex; flex-direction: column; gap: .15rem; font-size: .9rem; color: var(--mist); }
+label.inline { flex-direction: row; align-items: center; gap: .4rem; color: var(--ink); }
+.muted { color: var(--mist); font-size: .9rem; }
+
+header.top { background: var(--harbor); color: #fff; padding: 1rem 16px .9rem; }
+:root[data-theme="dark"] header.top { background: #0b2440; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) header.top { background: #0b2440; } }
+header.top h1 { color: #fff; }
+header.top .wake { height: 4px; background: var(--ferry); width: 7rem; margin-top: .35rem; border-radius: 2px; }
+header.top p { margin: .4rem 0 0; color: #d4e2f0; max-width: 60ch; font-size: .95rem; }
+.bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+
+.roster { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; padding: .8rem 16px; border-bottom: 1px solid var(--line); background: var(--paper); }
+.roster .tab { border-radius: 999px; }
+.roster .tab[aria-selected="true"] { background: var(--harbor); border-color: var(--harbor); color: #fff; }
+:root[data-theme="dark"] .roster .tab[aria-selected="true"] { color: #0f1720; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .roster .tab[aria-selected="true"] { color: #0f1720; } }
+.roster .spacer { flex: 1; }
+
+main { display: grid; grid-template-columns: minmax(320px, 430px) 1fr; gap: 1rem; padding: 1rem 16px 3rem; max-width: 1500px; margin: 0 auto; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; min-width: 0; }
+details.sec { border-top: 1px solid var(--line); padding: .6rem 0; }
+details.sec:first-of-type { border-top: 0; }
+details.sec > summary { cursor: pointer; font-family: "Barlow Condensed", sans-serif; font-size: 1.15rem; font-weight: 600; color: var(--harbor); list-style: none; display: flex; justify-content: space-between; }
+details.sec > summary::after { content: "+"; color: var(--mist); }
+details.sec[open] > summary::after { content: "–"; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: .6rem; margin-top: .5rem; }
+.grade { margin-top: .6rem; }
+.grade h4 { margin: 0 0 .25rem; font-size: .95rem; display: flex; justify-content: space-between; }
+.grade .cap.over { color: var(--warn); font-weight: 600; }
+.courses { display: grid; grid-template-columns: 1fr; gap: .1rem; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; }
+.courses label { font-size: .88rem; }
+.ec-row, .col-row { display: grid; gap: .35rem; align-items: center; margin-bottom: .35rem; }
+.ec-row { grid-template-columns: 1fr 6.5rem 7rem 3.6rem auto; }
+.col-row { grid-template-columns: 1fr 5rem auto; }
+@media (max-width: 520px) { .ec-row { grid-template-columns: 1fr 1fr; } }
+.warnings { background: var(--warnbg); color: var(--warn); border-radius: 8px; padding: .5rem .8rem; margin-bottom: .8rem; font-size: .92rem; }
+
+.summary { display: flex; gap: 1.2rem; flex-wrap: wrap; margin: .2rem 0 1rem; }
+.summary .k { font-family: "Barlow Condensed", sans-serif; font-size: 2.1rem; font-weight: 700; line-height: 1; }
+.summary .k.reach { color: var(--reach); } .summary .k.target { color: var(--target); } .summary .k.safety { color: var(--safety); }
+.summary .l { font-size: .85rem; color: var(--mist); }
+
+.odds { list-style: none; margin: 0; padding: 0; }
+.odds li { border-top: 1px solid var(--line); padding: .6rem 0; }
+.odds .row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(140px, 1fr) 4.2rem; gap: .8rem; align-items: center; }
+@media (max-width: 620px) { .odds .row { grid-template-columns: 1fr 4rem; } .odds .meter { grid-column: 1 / -1; } }
+.odds .name { font-weight: 600; }
+.odds .meta { font-size: .84rem; color: var(--mist); }
+.meter { position: relative; height: 14px; background: var(--barbg); border-radius: 7px; }
+.meter .fill { position: absolute; inset: 0 auto 0 0; border-radius: 7px; }
+.meter .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--tick); }
+.fill.reach { background: var(--reach); } .fill.target { background: var(--target); } .fill.safety { background: var(--safety); }
+.pct { font-family: "Barlow Condensed", sans-serif; font-size: 1.5rem; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.chip { display: inline-block; font-size: .78rem; font-weight: 600; padding: 0 .45rem; border-radius: 999px; color: #fff; margin-left: .35rem; vertical-align: 1px; }
+.chip.reach { background: var(--reach); } .chip.target { background: var(--target); } .chip.safety { background: var(--safety); }
+:root[data-theme="dark"] .chip { color: #0f1720; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chip { color: #0f1720; } }
+.why { margin: .4rem 0 0; font-size: .88rem; }
+.why summary { cursor: pointer; color: var(--mist); }
+.why table { border-collapse: collapse; margin-top: .3rem; }
+.why td { padding: .1rem .6rem .1rem 0; vertical-align: top; }
+.why td.d { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+.legend { font-size: .82rem; color: var(--mist); margin: .2rem 0 .6rem; }
+
+.cols3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 1100px) { .cols3 { grid-template-columns: 1fr; } }
+.cols3 h3 { margin-top: 0; }
+.sug { list-style: none; padding: 0; margin: 0; }
+.sug li { padding: .4rem 0; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: .5rem; }
+.sug .add { padding: 0 .5rem; font-size: .85rem; }
+.filters { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; margin-bottom: .8rem; }
+
+.schol { list-style: none; padding: 0; margin: 0; }
+.schol li { border-top: 1px solid var(--line); padding: .55rem 0; }
+.schol .amt { font-weight: 600; color: var(--safety); }
+table.matrix { border-collapse: collapse; width: 100%; font-size: .9rem; }
+table.matrix th, table.matrix td { border-bottom: 1px solid var(--line); padding: .35rem .5rem; text-align: left; }
+table.matrix td.p { font-variant-numeric: tabular-nums; font-weight: 600; }
+.scroll { overflow-x: auto; }
+section.block { margin-top: 1rem; }
+.empty { color: var(--mist); padding: 1rem 0; }
+.hidden { display: none !important; }
+@media (prefers-reduced-motion: no-preference) { .meter .fill { transition: width .35s ease; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="bar" style="justify-content: space-between">
+    <div>
+      <h1>SITHS College Odds</h1>
+      <div class="wake"></div>
+    </div>
+    <div class="bar">
+      <span id="dataStatus" class="muted" style="color:#d4e2f0"></span>
+      <button id="themeBtn" class="ghost" style="color:#d4e2f0" aria-label="Switch light or dark theme">Theme</button>
+    </div>
+  </div>
+  <p>Estimated admission odds from past Staten Island Tech applicants on Naviance, adjusted for the 2025-26 grading change. Estimates, not promises.</p>
+</header>
+
+<nav class="roster" aria-label="Students">
+  <div id="tabs" class="bar" role="tablist"></div>
+  <button id="addStudent">Add student</button>
+  <span class="spacer"></span>
+  <button id="compareBtn" aria-pressed="false">Compare students</button>
+  <input id="csvIn" type="file" accept=".csv,text/csv" class="hidden" aria-label="Choose a student CSV file">
+  <button id="csvImportBtn">Import CSV</button>
+  <button id="csvOut">Export CSV</button>
+</nav>
+
+<div id="noData" class="panel hidden" style="margin:1rem 16px">
+  <h2>College data not loaded</h2>
+  <p>This page needs the scraped Naviance data. Run <code>npm run build</code> and open <code>dist/index.html</code>, or create <code>data/bundle.js</code> first (see README).</p>
+</div>
+
+<main id="studentView">
+  <form class="panel" id="form" autocomplete="off" onsubmit="return false"></form>
+  <div>
+    <div class="panel" id="results"></div>
+    <section class="panel block" id="suggestBox"></section>
+    <section class="panel block" id="scholBox"></section>
+  </div>
+</main>
+<main id="compareView" class="hidden" style="grid-template-columns:1fr">
+  <div class="panel" id="compare"></div>
+</main>
+
+<datalist id="collegeNames"></datalist>
+<datalist id="majorAreas"></datalist>
+
+<script src="../data/bundle.js"></script>
+<script src="params.js"></script>
+<script src="courses.js"></script>
+<script src="model.js"></script>
+<script src="csv.js"></script>
+<script src="scholarships.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
