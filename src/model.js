@@ -371,12 +371,15 @@ function netCostFor(c, income) {
   return c.p ? (c.p.tuitOut || null) : null;
 }
 
+var SERVICE_ACADEMY = /\b(Military|Naval|Air Force|Coast Guard|Merchant Marine) Academy\b/i;
+
 function suggest(student, colleges, params, filters) {
   filters = filters || {};
   var norm = normalizeStudent(student);
   var out = { reach: [], target: [], safety: [] };
   colleges.forEach(function (c) {
     var p = c.p || {};
+    if (SERVICE_ACADEMY.test(c.n)) return; // need a congressional nomination — never auto-suggested
     if (filters.states && filters.states.length && filters.states.indexOf(p.st) < 0) return;
     if (filters.sizes && filters.sizes.length && filters.sizes.indexOf(p.size) < 0) return;
     if (filters.majorArea && !(p.majors || []).some(function (m) { return String(m).toLowerCase().indexOf(String(filters.majorArea).toLowerCase()) >= 0; })) return;
@@ -384,7 +387,9 @@ function suggest(student, colleges, params, filters) {
     if (num(filters.maxNetCost) !== null && cost !== null && cost > filters.maxNetCost) return;
     var r = predict(student, c, params, norm);
     if (num(filters.maxMiles) !== null && r.miles !== null && r.miles > filters.maxMiles) return;
-    out[r.bucket].push({ c: c, r: r, cost: cost, score: quality(c) + 10 * r.p });
+    // Rank: college quality + odds + a nudge toward colleges SITHS students actually apply to.
+    var pop = Math.log(1 + r.stats.nApplied) / Math.LN10;
+    out[r.bucket].push({ c: c, r: r, cost: cost, score: quality(c) + 10 * r.p + 1.5 * pop });
   });
   var lim = filters.limit || 8;
   ['reach', 'target', 'safety'].forEach(function (b) {

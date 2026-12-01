@@ -21,6 +21,11 @@ test('bucketsNonOverlapping', () => {
   assert.ok(s.reach.some(x => x.c.u === 'C'));
 });
 
+test('service academies are never auto-suggested', () => {
+  const s = M.suggest(stu, cs.concat([college('W', 'NY', 12, 5, { n: 'United States Military Academy' })]), null, {});
+  assert.ok(![].concat(s.reach, s.target, s.safety).some(x => x.c.u === 'W'));
+});
+
 test('filtersByState', () => {
   const s = M.suggest(stu, cs, null, { states: ['NY'] });
   for (const b of ['reach', 'target', 'safety']) for (const x of s[b]) assert.equal(x.c.p.st, 'NY');

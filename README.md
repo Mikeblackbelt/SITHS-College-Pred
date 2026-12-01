@@ -40,6 +40,14 @@ All of it is in `src/model.js` (plain JS, runs unchanged in the browser, Node an
 `npm run fit` refits the slopes and reports 5-fold cross-validation (folds split by college) against the
 SITHS-rate-only baseline; results are written to `src/params.js` and shown in the page header.
 
+## Current data and accuracy (Dec 2026 scrape)
+
+- 480 colleges with 2+ SITHS applications; 43,373 past applications (classes 2016–2026); 8,890 individual
+  test-reporting applicants used to fit the slopes.
+- 5-fold cross-validation by college on 7,929 decided applicants: **Brier 0.115, AUC 0.934**, against
+  0.145 / 0.920 for SITHS's raw admit rate at each college alone.
+- Niche grades for 214 of the 224 colleges with 10+ SITHS applicants; U.S. News ranks for 134.
+
 ## Run it
 
 ```bash
