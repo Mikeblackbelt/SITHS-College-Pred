@@ -1,0 +1,6 @@
+﻿# Scraped / private data — never commit
+data/
+dist/
+*.local.json
+.env
+node_modules/
