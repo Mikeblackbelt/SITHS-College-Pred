@@ -11,6 +11,11 @@ test('promptHasNoName', () => {
   assert.ok(p.includes('First-generation') && p.includes('Robotics') && p.includes('Cornell University'));
 });
 
+test('GPA band uses the real transcript GPA, not the inflation-adjusted one', () => {
+  const p = S.scholarshipPrompt({ gradYear: 2029, gpaByYear: { '2025-26': 95.5 } });
+  assert.ok(p.includes('94-97') && !p.includes('97+'));
+});
+
 test('race only included when shared', () => {
   assert.ok(!/Race\/ethnicity/.test(S.scholarshipPrompt({ gradYear: 2027, gpaCum: 95 })));
   assert.ok(/Race\/ethnicity/.test(S.scholarshipPrompt({ gradYear: 2027, gpaCum: 95, race: 'Hispanic/Latino' })));

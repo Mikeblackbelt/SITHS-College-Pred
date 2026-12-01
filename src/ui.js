@@ -66,7 +66,7 @@
         delete st.collegeNames;
         state.push(st);
       });
-      if (state.length > r.students.length && isBlank(state[0])) state.shift();
+      if (r.students.length > 0 && state.length > r.students.length && isBlank(state[0])) state.shift();
       active = Math.max(0, state.length - r.students.length);
       save(); renderAll();
       var msg = 'Imported ' + r.students.length + ' student' + (r.students.length === 1 ? '' : 's') + '.';
@@ -138,6 +138,12 @@
         var k = el.dataset.k, v = el.type === 'checkbox' ? el.checked : el.value;
         if (el.dataset.num) v = v === '' ? null : +v;
         if (k === 'state') v = String(v).toUpperCase();
+        if (k === 'gradYear' && v !== s.gradYear) {
+          // Re-key per-year GPAs by grade so 9th stays 9th under the new class year.
+          var moved = {};
+          [9, 10, 11, 12].forEach(function (g) { var old = yearKey(s.gradYear, g); if (s.gpaByYear[old] != null) moved[yearKey(v, g)] = s.gpaByYear[old]; });
+          s.gpaByYear = moved;
+        }
         s[k] = v; save();
         if (k === 'gradYear') { renderForm(); }
         if (k === 'name') renderTabs();

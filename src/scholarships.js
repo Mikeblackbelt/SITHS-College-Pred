@@ -5,8 +5,10 @@
 var CLAUDE_MODEL = 'claude-opus-5-5';
 
 function scholarshipPrompt(student, collegeNames, today) {
-  var norm = typeof normalizeStudent === 'function' ? normalizeStudent(student) : { gpaHist: student.gpaCum };
-  var g = norm.gpaHist;
+  // Real (unadjusted) GPA: scholarship cutoffs use the transcript, not the inflation-matched number.
+  var vals = Object.keys(student.gpaByYear || {}).map(function (k) { return +student.gpaByYear[k]; }).filter(isFinite);
+  var g = vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length
+    : (student.gpaCum != null && student.gpaCum !== '' ? +student.gpaCum : null);
   var band = g == null ? 'unknown' : (g >= 97 ? '97+' : g >= 94 ? '94-97' : g >= 90 ? '90-94' : 'below 90');
   var lines = [
     'High school: Staten Island Technical High School (NYC specialized STEM public high school), Staten Island, New York.',

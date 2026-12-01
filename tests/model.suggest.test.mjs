@@ -33,6 +33,20 @@ test('filtersByNetCostForIncomeBand', () => {
   assert.equal(low.reach.length + low.target.length + low.safety.length, cs.length);
 });
 
+test('unknown income is not priced as $0', () => {
+  const s = M.suggest(Object.assign({}, stu, { income: null }), cs, null, { maxNetCost: 30000 });
+  assert.equal(s.reach.length + s.target.length + s.safety.length, 0);
+  const s2 = M.suggest(Object.assign({}, stu, { income: '' }), cs, null, { maxNetCost: 30000 });
+  assert.equal(s2.reach.length + s2.target.length + s2.safety.length, 0);
+});
+
+test('ranksJoin: "Miami University" never gets University of Miami\'s rank when both exist', () => {
+  const c = [college('M1', 'OH', 30, 5, { n: 'Miami University' }), college('M2', 'FL', 19, 4, { n: 'University of Miami' })];
+  M.joinRankings(c, [], { national: [{ name: 'University of Miami', rank: 46 }, { name: 'Miami University--Oxford', rank: 130 }], liberalArts: [] });
+  assert.equal(c[0].usnews, undefined);
+  assert.equal(c[1].usnews.rank, 46);
+});
+
 test('ranksJoin: name normalization handles punctuation, "The", reordering, St./Saint', () => {
   assert.equal(M.normName('University of California - Los Angeles'), M.normName('University of California, Los Angeles'));
   assert.equal(M.normName('Bernard M. Baruch College - CUNY'), M.normName('CUNY Bernard M. Baruch College'));

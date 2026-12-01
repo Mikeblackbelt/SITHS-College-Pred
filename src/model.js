@@ -291,27 +291,44 @@ function validate(colleges, params) {
 /* ---------- rankings join & suggestions ---------- */
 
 var NAME_STOP = { the: 1, of: 1, at: 1, and: 1, in: 1 };
-function normName(s) {
+function normName(s, keepOrder) {
   var t = String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\bst\.?(?=\s)/g, 'saint')
     .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
     .filter(function (w) { return w && !NAME_STOP[w]; });
   var uniq = []; t.forEach(function (w) { if (uniq.indexOf(w) < 0) uniq.push(w); });
-  return uniq.sort().join(' ');
+  return keepOrder ? uniq.join(' ') : uniq.sort().join(' ');
 }
 
 var NICHE_SCORE = { 'A+': 12, 'A': 11, 'A minus': 10, 'B+': 9, 'B': 8, 'B minus': 7, 'C+': 6, 'C': 5, 'C minus': 4, 'D+': 3, 'D': 2 };
 
+/* Match by exact word order first; fall back to the order-insensitive key only when that key is unambiguous
+ * on both sides (so "Miami University" never picks up "University of Miami"'s rank). */
 function joinRankings(colleges, niche, usnews) {
-  var nIdx = {}; (niche || []).forEach(function (r) { var k = normName(r.n); (nIdx[k] = nIdx[k] || []).push(r); });
-  var uIdx = {};
-  ['national', 'liberalArts'].forEach(function (list) {
-    ((usnews || {})[list] || []).forEach(function (r) { uIdx[normName(r.name)] = { list: list, rank: r.rank }; });
-  });
+  function index(rows, nameOf) {
+    var ord = {}, srt = {};
+    rows.forEach(function (r) {
+      var a = normName(nameOf(r), true), b = normName(nameOf(r));
+      (ord[a] = ord[a] || []).push(r); (srt[b] = srt[b] || []).push(r);
+    });
+    return { ord: ord, srt: srt };
+  }
+  var collegeSorted = {}; colleges.forEach(function (c) { var k = normName(c.n); collegeSorted[k] = (collegeSorted[k] || 0) + 1; });
+  function lookup(idx, c, stateOk) {
+    var a = (idx.ord[normName(c.n, true)] || []).filter(stateOk);
+    if (a.length) return a[0];
+    var k = normName(c.n), b = (idx.srt[k] || []).filter(stateOk);
+    return b.length === 1 && collegeSorted[k] === 1 ? b[0] : null;
+  }
+  var nIdx = index(niche || [], function (r) { return r.n; });
+  var uRows = [];
+  ['national', 'liberalArts'].forEach(function (list) { ((usnews || {})[list] || []).forEach(function (r) { uRows.push({ name: r.name, rank: r.rank, list: list }); }); });
+  var uIdx = index(uRows, function (r) { return r.name; });
   colleges.forEach(function (c) {
-    var k = normName(c.n), cands = nIdx[k] || [];
-    var hit = cands.filter(function (r) { return !r.st || !c.p || !c.p.st || r.st === c.p.st; })[0] || null;
+    var st = c.p && c.p.st;
+    var hit = lookup(nIdx, c, function (r) { return st && r.st ? r.st === st : true; });
     if (hit) c.niche = { grade: hit.grade, rank: hit.rank };
-    if (uIdx[k]) c.usnews = uIdx[k];
+    var u = lookup(uIdx, c, function () { return true; });
+    if (u) c.usnews = { list: u.list, rank: u.rank };
   });
   return colleges;
 }
@@ -332,6 +349,8 @@ function netCostFor(c, income) {
       if (income >= lo && (hi === null || hi === undefined || income <= hi)) return net[i][2];
     }
   }
+  // Unknown income: use the highest-income band's net price (closest to sticker), else out-of-state tuition.
+  if (net.length) return net[net.length - 1][2];
   return c.p ? (c.p.tuitOut || null) : null;
 }
 
@@ -344,7 +363,7 @@ function suggest(student, colleges, params, filters) {
     if (filters.states && filters.states.length && filters.states.indexOf(p.st) < 0) return;
     if (filters.sizes && filters.sizes.length && filters.sizes.indexOf(p.size) < 0) return;
     if (filters.majorArea && !(p.majors || []).some(function (m) { return String(m).toLowerCase().indexOf(String(filters.majorArea).toLowerCase()) >= 0; })) return;
-    var cost = netCostFor(c, num(+student.income));
+    var cost = netCostFor(c, student.income == null || student.income === '' ? null : num(+student.income));
     if (num(filters.maxNetCost) !== null && cost !== null && cost > filters.maxNetCost) return;
     var r = predict(student, c, params, norm);
     if (num(filters.maxMiles) !== null && r.miles !== null && r.miles > filters.maxMiles) return;
