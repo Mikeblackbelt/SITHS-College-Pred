@@ -116,7 +116,8 @@ function collegeStats(c) {
   Object.keys(y).forEach(function (k) {
     if (+k >= PENDING_CLASS) return;
     var v = y[k], w = +k >= 2023 ? 1.5 : 1;
-    app += v[0] || 0; acc += v[1] || 0; appW += w * (v[0] || 0); accW += w * (v[1] || 0);
+    var a = v[0] || 0, s = Math.min(v[1] || 0, a); // Naviance occasionally reports more admits than applications
+    app += a; acc += s; appW += w * a; accW += w * s;
   });
   var nat = c.p && num(c.p.rate) !== null ? c.p.rate / 100 : null;
   var sithsRate = app > 0 ? acc / app : null;
@@ -303,21 +304,37 @@ var NICHE_SCORE = { 'A+': 12, 'A': 11, 'A minus': 10, 'B+': 9, 'B': 8, 'B minus'
 
 /* Match by exact word order first; fall back to the order-insensitive key only when that key is unambiguous
  * on both sides (so "Miami University" never picks up "University of Miami"'s rank). */
+// Name variants: the full name, plus one with system suffixes ("State University of New York", "--SUNY", "CUNY",
+// "Main Campus") removed, so "Binghamton University, State University of New York" meets "Binghamton University--SUNY".
+function nameVariants(n) {
+  var s = String(n || '');
+  var stripped = s.replace(/,?\s*(the\s+)?state university of new york\b/ig, ' ').replace(/\b(the\s+)?city university of new york\b/ig, ' ')
+    .replace(/[-–—,\s]*\b(SUNY|CUNY)\b[-–—,\s]*/g, ' ').replace(/[-–—,\s]*\bmain campus\b/ig, ' ').trim();
+  return stripped && stripped !== s ? [s, stripped] : [s];
+}
+
 function joinRankings(colleges, niche, usnews) {
   function index(rows, nameOf) {
     var ord = {}, srt = {};
     rows.forEach(function (r) {
-      var a = normName(nameOf(r), true), b = normName(nameOf(r));
-      (ord[a] = ord[a] || []).push(r); (srt[b] = srt[b] || []).push(r);
+      nameVariants(nameOf(r)).forEach(function (v) {
+        var a = normName(v, true), b = normName(v);
+        if ((ord[a] = ord[a] || []).indexOf(r) < 0) ord[a].push(r);
+        if ((srt[b] = srt[b] || []).indexOf(r) < 0) srt[b].push(r);
+      });
     });
     return { ord: ord, srt: srt };
   }
-  var collegeSorted = {}; colleges.forEach(function (c) { var k = normName(c.n); collegeSorted[k] = (collegeSorted[k] || 0) + 1; });
+  var collegeSorted = {};
+  colleges.forEach(function (c) { nameVariants(c.n).forEach(function (v) { var k = normName(v); collegeSorted[k] = (collegeSorted[k] || 0) + 1; }); });
   function lookup(idx, c, stateOk) {
-    var a = (idx.ord[normName(c.n, true)] || []).filter(stateOk);
-    if (a.length) return a[0];
-    var k = normName(c.n), b = (idx.srt[k] || []).filter(stateOk);
-    return b.length === 1 && collegeSorted[k] === 1 ? b[0] : null;
+    var vs = nameVariants(c.n), i, a, b, k;
+    for (i = 0; i < vs.length; i++) { a = (idx.ord[normName(vs[i], true)] || []).filter(stateOk); if (a.length === 1) return a[0]; }
+    for (i = 0; i < vs.length; i++) {
+      k = normName(vs[i]); b = (idx.srt[k] || []).filter(stateOk);
+      if (b.length === 1 && collegeSorted[k] === 1) return b[0];
+    }
+    return null;
   }
   var nIdx = index(niche || [], function (r) { return r.n; });
   var uRows = [];

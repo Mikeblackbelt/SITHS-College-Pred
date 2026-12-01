@@ -12,6 +12,14 @@ const readJson = (p, dflt) => { try { return JSON.parse(rd(p)); } catch { return
 const colleges = readJson('data/colleges.json', null);
 if (!colleges) { console.error('Missing data/colleges.json — run scripts/prepare.mjs on the Naviance export first.'); process.exit(1); }
 const niche = readJson('data/niche.json', []);
+// Niche grades looked up page-by-page for colleges the list scrape missed: "<uuid prefix>\t<grade>\t<Niche name>".
+try {
+  for (const line of rd('data/niche_extra.tsv').split(/\r?\n/)) {
+    const [prefix, grade] = line.split('\t');
+    const c = prefix && grade && colleges.find((x) => x.u.startsWith(prefix));
+    if (c) niche.push({ n: c.n, st: c.p.st, grade, rank: null });
+  }
+} catch { /* optional file */ }
 const usnews = readJson('data/usnews.json', null);
 
 // JSON inside <script>: escape "<" so a "</script>" in any string can't break out.

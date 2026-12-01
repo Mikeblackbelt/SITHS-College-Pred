@@ -47,6 +47,18 @@ test('ranksJoin: "Miami University" never gets University of Miami\'s rank when 
   assert.equal(c[1].usnews.rank, 46);
 });
 
+test('ranksJoin: SUNY / CUNY suffix variants match', () => {
+  const c = [college('B', 'NY', 37, 10, { n: 'Binghamton University, State University of New York' }), college('Z', 'NY', 49, 10, { n: 'Bernard M. Baruch College - CUNY' })];
+  M.joinRankings(c, [{ n: 'Binghamton University', grade: 'A', rank: 80, st: 'NY' }, { n: 'CUNY Bernard M. Baruch College', grade: 'A', rank: 90, st: 'NY' }],
+    { national: [{ name: 'Binghamton University--SUNY', rank: 71 }], liberalArts: [] });
+  assert.equal(c[0].niche.rank, 80); assert.equal(c[0].usnews.rank, 71); assert.equal(c[1].niche.rank, 90);
+});
+
+test('admits never exceed applications in the SITHS rate', () => {
+  const s = M.collegeStats(college('X', 'NY', 49, 0, { y: { 2024: [10, 25, 0] } }));
+  assert.ok(s.sithsRate <= 1 && s.nAccepted === 10);
+});
+
 test('ranksJoin: name normalization handles punctuation, "The", reordering, St./Saint', () => {
   assert.equal(M.normName('University of California - Los Angeles'), M.normName('University of California, Los Angeles'));
   assert.equal(M.normName('Bernard M. Baruch College - CUNY'), M.normName('CUNY Bernard M. Baruch College'));
