@@ -1,0 +1,294 @@
+/* SITHS College Predictor — scoring model.
+ * Plain JS, no modules or DOM, so the same file runs in the browser, in Node tests and in Google Apps Script.
+ *
+ * GPA scale: every historical SITHS application used grades from school years before 2025-26, which were
+ * ~2 points inflated. Students are put on that historical scale: grades from 2025-26 onward get +2.
+ */
+var INFLATION_PTS = 2;
+var FIRST_DEFLATED_YEAR = 2025;      // school year 2025-26
+var PENDING_CLASS = 2027;            // class years >= this have no outcomes yet
+var SI_HOME = { lat: 40.5795, lon: -74.1502 }; // Staten Island
+
+var IMPORTANCE = { 'very important': 1, 'important': 0.6, 'considered': 0.3, 'not considered': 0 };
+var MAX_SHIFT = { rigor: 0.6, ec: 0.8, local: 0.5, firstGen: 0.3, legacy: 0.4, ED: 0.5, EA: 0.15 };
+var DEFAULT_PARAMS = { slope0: 0.35, slopeSel: 0.3, slopeSat: 0.4, priorN: 10 };
+
+var ACT_TO_SAT = { 36: 1590, 35: 1540, 34: 1500, 33: 1460, 32: 1430, 31: 1400, 30: 1370, 29: 1340, 28: 1310,
+  27: 1280, 26: 1240, 25: 1210, 24: 1180, 23: 1140, 22: 1110, 21: 1080, 20: 1040, 19: 1010, 18: 970,
+  17: 930, 16: 890, 15: 850, 14: 800, 13: 760, 12: 710 };
+
+function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+function logit(p) { p = clamp(p, 1e-4, 1 - 1e-4); return Math.log(p / (1 - p)); }
+function sigmoid(z) { return 1 / (1 + Math.exp(-z)); }
+function num(x) { return typeof x === 'number' && isFinite(x) ? x : null; }
+
+/* ---------- student ---------- */
+
+function schoolYearStart(key) { var m = String(key).match(/(\d{4})/); return m ? +m[1] : null; }
+
+function apCapFor(grade, courses) {
+  if (grade <= 9) return 0;
+  if (grade === 10) {
+    var precalc10 = courses.some(function (c) { return /AP Precalc/i.test(c.name) && c.grade === 10; });
+    var alg2Before = courses.some(function (c) { return /Algebra II/i.test(c.name) && c.grade < 10; });
+    return precalc10 && alg2Before ? 3 : 2;
+  }
+  return 4;
+}
+
+function isAP(c) { return c.ap === true || (c.ap === undefined && /^AP /i.test(c.name) && !/1 & 2/.test(c.name)); }
+function isAdv(c) { return c.adv === true || /Multivariable|SERP|College Now|Future Ready|College Level|college credit/i.test(c.name); }
+
+function normalizeStudent(s) {
+  var warnings = [];
+  var courses = s.courses || [];
+  // GPA on historical (inflated) scale
+  var gpaHist = null;
+  var years = s.gpaByYear ? Object.keys(s.gpaByYear).filter(function (k) { return num(+s.gpaByYear[k]) !== null && s.gpaByYear[k] !== ''; }) : [];
+  if (years.length) {
+    var sum = 0;
+    years.forEach(function (k) {
+      var g = +s.gpaByYear[k], y = schoolYearStart(k);
+      sum += g + (y !== null && y >= FIRST_DEFLATED_YEAR ? INFLATION_PTS : 0);
+    });
+    gpaHist = sum / years.length;
+  } else if (num(+s.gpaCum) !== null && s.gpaCum !== '' && s.gpaCum != null) {
+    // GPA at application covers grades 9-11: school years starting gradYear-4 .. gradYear-2
+    var g9 = (+s.gradYear || 2027) - 4, deflated = 0;
+    for (var y = g9; y <= g9 + 2; y++) if (y >= FIRST_DEFLATED_YEAR) deflated++;
+    gpaHist = +s.gpaCum + INFLATION_PTS * deflated / 3;
+  } else {
+    warnings.push('No GPA entered');
+  }
+  if (gpaHist !== null && (gpaHist < 50 || gpaHist > 105)) warnings.push('GPA looks off the 100-point scale');
+
+  // Rigor: APs vs SITHS per-grade caps, plus advanced electives / college courses
+  var grades = {};
+  courses.forEach(function (c) { if (c.grade >= 9 && c.grade <= 12) grades[c.grade] = true; });
+  var aps = 0, caps = 0;
+  Object.keys(grades).map(Number).forEach(function (g) {
+    var cap = apCapFor(g, courses);
+    var n = courses.filter(function (c) { return c.grade === g && isAP(c); }).length;
+    if (n > cap) warnings.push('Grade ' + g + ': ' + n + ' APs exceeds the SITHS cap of ' + cap);
+    aps += Math.min(n, cap); caps += cap;
+  });
+  var apRatio = caps > 0 ? aps / caps : 0.5;
+  var adv = courses.filter(isAdv).length;
+  var rigor = clamp(0.7 * apRatio + Math.min(0.3, 0.1 * adv), 0, 1);
+  return { gpaHist: gpaHist, rigor: rigor, aps: aps, apCaps: caps, adv: adv, warnings: warnings };
+}
+
+var EC_LEVEL = { school: 1, regional: 2, city: 2, state: 3, national: 5, international: 6 };
+var EC_ROLE = { member: 1, officer: 1.3, leader: 1.5, captain: 1.5, president: 1.6, founder: 1.7 };
+function ecScore(ecs) {
+  var total = 0;
+  (ecs || []).forEach(function (e) {
+    var lv = EC_LEVEL[String(e.level || 'school').toLowerCase()] || 1;
+    var rl = EC_ROLE[String(e.role || 'member').toLowerCase()] || 1;
+    var yrs = clamp(+e.years || 1, 1, 4);
+    total += lv * rl * yrs / 4;
+  });
+  return 1 - Math.exp(-total / 6); // 0..1, ~0.5 for a typical involved student
+}
+
+function satEquivalent(s) {
+  var sat = num(+s.sat) || 0;
+  var act = num(+s.act) || 0;
+  var fromAct = act ? (ACT_TO_SAT[Math.round(act)] || 0) : 0;
+  return Math.max(sat, fromAct) || null;
+}
+
+/* ---------- college ---------- */
+
+function importanceOf(c, re, dflt) {
+  var f = (c.p && c.p.factors) || [];
+  for (var i = 0; i < f.length; i++) {
+    var names = f[i][1] || [];
+    for (var j = 0; j < names.length; j++) if (re.test(names[j])) return IMPORTANCE[String(f[i][0]).toLowerCase()] || 0;
+  }
+  return dflt;
+}
+
+function collegeStats(c) {
+  var app = 0, acc = 0, appW = 0, accW = 0;
+  var y = c.y || {};
+  Object.keys(y).forEach(function (k) {
+    if (+k >= PENDING_CLASS) return;
+    var v = y[k], w = +k >= 2023 ? 1.5 : 1;
+    app += v[0] || 0; acc += v[1] || 0; appW += w * (v[0] || 0); accW += w * (v[1] || 0);
+  });
+  var nat = c.p && num(c.p.rate) !== null ? c.p.rate / 100 : null;
+  var sithsRate = app > 0 ? acc / app : null;
+  var gq = c.acc && c.acc.gpa, sq = c.acc && c.acc.sat;
+  var center = (c.all && num(c.all.gpaAvg) !== null && (c.all.gpaCount || 0) >= 3) ? c.all.gpaAvg
+    : (gq && num(gq[0]) !== null ? (gq[0] + gq[1]) / 2 - 1 : 93.5);
+  var sats = (c.pts || []).map(function (p) { return p[1]; }).filter(function (v) { return v > 0; });
+  var satCenter = sats.length >= 3 ? sats.reduce(function (a, b) { return a + b; }, 0) / sats.length
+    : (sq && num(sq[0]) !== null ? (sq[0] + sq[1]) / 2 - 40 : 1450);
+  return { nApplied: app, nAccepted: acc, appW: appW, accW: accW, sithsRate: sithsRate, nationalRate: nat,
+    center: center, satCenter: satCenter };
+}
+
+function baseRate(st, priorN) {
+  var priorMean = st.nationalRate !== null ? st.nationalRate : 0.5;
+  var n = st.nationalRate !== null ? priorN : 4;
+  return (st.accW + n * priorMean) / (st.appW + n);
+}
+
+function selectivity(st) {
+  var r = st.nationalRate !== null ? st.nationalRate : (st.sithsRate !== null ? st.sithsRate : 0.5);
+  return clamp(1 - r, 0, 1);
+}
+
+function milesBetween(a, b) {
+  var R = 3958.8, toR = Math.PI / 180;
+  var dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
+  var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/* ---------- prediction ---------- */
+
+function predict(student, c, params, norm) {
+  params = params || DEFAULT_PARAMS;
+  norm = norm || normalizeStudent(student);
+  var st = collegeStats(c);
+  var sel = selectivity(st);
+  var parts = {};
+  parts.base = logit(baseRate(st, params.priorN || 10));
+
+  parts.gpa = norm.gpaHist !== null ? (params.slope0 + params.slopeSel * sel) * (norm.gpaHist - st.center) : 0;
+
+  var sat = satEquivalent(student);
+  parts.test = 0;
+  if (sat) {
+    parts.test = params.slopeSat * (sat - st.satCenter) / 100;
+    if (parts.test < 0 && c.p && c.p.to) parts.test = 0; // test-optional: student would not submit
+  }
+
+  // Labelled heuristic adjustments, scaled by the college's stated factor importance and by selectivity
+  // (soft factors barely move admits at an 85% school).
+  var soft = clamp(sel, 0.2, 1);
+  parts.rigor = MAX_SHIFT.rigor * importanceOf(c, /rigor/i, 0.6) * (norm.rigor - 0.5) * 2 * soft;
+  var hasEcs = student.ecs && student.ecs.length;
+  parts.ec = hasEcs ? MAX_SHIFT.ec * importanceOf(c, /extracurricular/i, 0.3) * (ecScore(student.ecs) - 0.5) * 2 * soft : 0;
+
+  // Locality: SITHS history is all NYC residents, so NY in-state status is already in the base rate.
+  parts.local = 0;
+  var stState = String(student.state || 'NY').toUpperCase();
+  var isPublic = c.p && /public/i.test(c.p.control || '');
+  if (isPublic && stState !== 'NY') {
+    var impRes = importanceOf(c, /state residency/i, 0.6);
+    if (c.p.st === stState) parts.local = MAX_SHIFT.local * impRes;
+    else if (c.p.st === 'NY') parts.local = -MAX_SHIFT.local * impRes;
+  }
+
+  parts.firstGen = student.firstGen ? MAX_SHIFT.firstGen * importanceOf(c, /first generation/i, 0.3) * soft : 0;
+  var legacy = (student.legacy || []).indexOf(c.u) >= 0;
+  parts.legacy = legacy ? MAX_SHIFT.legacy * importanceOf(c, /alumni/i, 0.3) * soft : 0;
+  var plan = String((student.plans || {})[c.u] || 'RD').toUpperCase();
+  parts.plan = plan === 'ED' || plan === 'ED2' ? MAX_SHIFT.ED * soft : (plan === 'EA' || plan === 'REA' ? MAX_SHIFT.EA * soft : 0);
+  // NOTE: race/ethnicity is intentionally never used here (SFFA v. Harvard, 2023).
+
+  var z = 0; for (var k in parts) z += parts[k];
+  var p = clamp(sigmoid(z), 0.01, 0.97);
+  var bucket = (st.nationalRate !== null && st.nationalRate < 0.15) || p < 0.25 ? 'reach' : (p <= 0.65 ? 'target' : 'safety');
+  var home = (num(student.lat) !== null && num(student.lon) !== null) ? { lat: student.lat, lon: student.lon } : SI_HOME;
+  var miles = c.p && num(c.p.lat) !== null && num(c.p.lon) !== null ? milesBetween(home, { lat: c.p.lat, lon: c.p.lon }) : null;
+  return { p: p, bucket: bucket, parts: parts, stats: st, miles: miles };
+}
+
+/* ---------- fitting & validation on pooled individual points ---------- */
+
+function outcomeOf(res) {
+  if (/accepted$/i.test(res)) return 1;     // accepted, waitlistedAccepted
+  if (/denied$/i.test(res)) return 0;       // denied, waitlistedDenied
+  return null;                              // unknown / incomplete
+}
+
+function pointRows(colleges, priorN) {
+  var rows = [];
+  colleges.forEach(function (c) {
+    if (!c.pts || !c.pts.length) return;
+    var st = collegeStats(c), off = logit(baseRate(st, priorN)), sel = selectivity(st);
+    c.pts.forEach(function (p) {
+      var yv = outcomeOf(p[3]);
+      if (yv === null || !(p[0] > 50)) return;
+      var sat = p[1] > 0 ? p[1] : (p[2] > 0 ? ACT_TO_SAT[Math.round(p[2])] || 0 : 0);
+      rows.push({ off: off, xg: p[0] - st.center, sel: sel, xs: sat ? (sat - st.satCenter) / 100 : 0, y: yv, c: c.u });
+    });
+  });
+  return rows;
+}
+
+function fitRows(rows, priorN) {
+  var w = [DEFAULT_PARAMS.slope0, DEFAULT_PARAMS.slopeSel, DEFAULT_PARAMS.slopeSat], lam = 1;
+  for (var it = 0; it < 50; it++) {
+    var g = [0, 0, 0], H = [[lam, 0, 0], [0, lam, 0], [0, 0, lam]];
+    // ridge toward defaults
+    var d0 = [DEFAULT_PARAMS.slope0, DEFAULT_PARAMS.slopeSel, DEFAULT_PARAMS.slopeSat];
+    for (var a = 0; a < 3; a++) g[a] = lam * (w[a] - d0[a]);
+    rows.forEach(function (r) {
+      var x = [r.xg, r.xg * r.sel, r.xs];
+      var pr = sigmoid(r.off + w[0] * x[0] + w[1] * x[1] + w[2] * x[2]);
+      var s = pr * (1 - pr);
+      for (var i = 0; i < 3; i++) { g[i] += (pr - r.y) * x[i]; for (var j = 0; j < 3; j++) H[i][j] += s * x[i] * x[j]; }
+    });
+    var step = solve3(H, g);
+    w = [w[0] - step[0], w[1] - step[1], w[2] - step[2]];
+    if (Math.abs(step[0]) + Math.abs(step[1]) + Math.abs(step[2]) < 1e-7) break;
+  }
+  return { slope0: w[0], slopeSel: w[1], slopeSat: w[2], priorN: priorN };
+}
+
+function solve3(A, b) {
+  var M = A.map(function (r, i) { return r.concat([b[i]]); });
+  for (var i = 0; i < 3; i++) {
+    var piv = i; for (var k = i + 1; k < 3; k++) if (Math.abs(M[k][i]) > Math.abs(M[piv][i])) piv = k;
+    var t = M[i]; M[i] = M[piv]; M[piv] = t;
+    for (var k2 = 0; k2 < 3; k2++) if (k2 !== i) {
+      var f = M[k2][i] / M[i][i];
+      for (var j = i; j < 4; j++) M[k2][j] -= f * M[i][j];
+    }
+  }
+  return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
+}
+
+function fitParams(colleges, priorN) {
+  priorN = priorN || DEFAULT_PARAMS.priorN;
+  return fitRows(pointRows(colleges, priorN), priorN);
+}
+
+function rowP(r, w) { return sigmoid(r.off + w.slope0 * r.xg + w.slopeSel * r.xg * r.sel + w.slopeSat * r.xs); }
+
+function auc(ps, ys) {
+  var pos = [], neg = [];
+  ps.forEach(function (p, i) { (ys[i] ? pos : neg).push(p); });
+  if (!pos.length || !neg.length) return null;
+  var wins = 0;
+  pos.forEach(function (a) { neg.forEach(function (b) { wins += a > b ? 1 : (a === b ? 0.5 : 0); }); });
+  return wins / (pos.length * neg.length);
+}
+
+/* 5-fold cross-validation, folds split by college so no college is in both train and test. */
+function validate(colleges, params) {
+  var priorN = (params && params.priorN) || DEFAULT_PARAMS.priorN;
+  var rows = pointRows(colleges, priorN);
+  var ids = []; rows.forEach(function (r) { if (ids.indexOf(r.c) < 0) ids.push(r.c); });
+  var ps = [], ys = [], base = [];
+  for (var f = 0; f < 5; f++) {
+    var test = rows.filter(function (r) { return ids.indexOf(r.c) % 5 === f; });
+    if (!test.length) continue;
+    var train = rows.filter(function (r) { return ids.indexOf(r.c) % 5 !== f; });
+    var w = train.length ? fitRows(train, priorN) : (params || DEFAULT_PARAMS);
+    test.forEach(function (r) { ps.push(rowP(r, w)); ys.push(r.y); base.push(sigmoid(r.off)); });
+  }
+  var brier = function (arr) { return arr.reduce(function (s, p, i) { return s + (p - ys[i]) * (p - ys[i]); }, 0) / Math.max(1, arr.length); };
+  return { n: ps.length, brier: brier(ps), auc: auc(ps, ys), baseBrier: brier(base), baseAuc: auc(base, ys) };
+}
+
+if (typeof module !== 'undefined') module.exports = {
+  INFLATION_PTS: INFLATION_PTS, DEFAULT_PARAMS: DEFAULT_PARAMS, IMPORTANCE: IMPORTANCE,
+  normalizeStudent: normalizeStudent, apCapFor: apCapFor, ecScore: ecScore, satEquivalent: satEquivalent,
+  collegeStats: collegeStats, predict: predict, fitParams: fitParams, validate: validate, milesBetween: milesBetween,
+};
