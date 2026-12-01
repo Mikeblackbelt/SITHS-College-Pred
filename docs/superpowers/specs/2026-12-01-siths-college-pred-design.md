@@ -14,7 +14,8 @@ Starts as a local HTML page for review; later ported to Google Apps Script.
   individual test-reporting applicants `[gpa, sat1600, act, result, appType, testOptional]` (no year),
   and the college profile (acceptance rate, test ranges, location, size, costs by income, grad rate,
   majors, merit scholarships, admission-factor importance).
-- **Niche** — overall grade from Niche list pages read in the user's browser.
+- **Niche** — overall grade from Niche list pages read in the user's browser, plus a page-by-page lookup for
+  colleges the list missed (`data/niche_extra.tsv`).
 - **US News** — rank from search, never from memory.
 
 ## Grade inflation
@@ -26,10 +27,13 @@ prorated by the share of the student's years that fall in 2025-26 or later.
 
 ## Model (per student × college, logit space)
 1. **Base rate**: SITHS accepted / applied (classes ≤2026, recency-weighted), shrunk toward the national
-   acceptance rate with a Beta prior (strength ≈ 10 pseudo-applications).
-2. **GPA term**: slope × (student GPA − center), center = midpoint of the accepted GPA quartiles (or the
-   all-applicant average when quartiles are missing). The slope is fitted on all pooled individual points
-   and allowed to grow with selectivity. Optional SAT/ACT term the same way.
+   acceptance rate with a Beta prior (strength ≈ 10 pseudo-applications), then recalibrated with a fitted
+   intercept + scale (Naviance counts unreported outcomes as denials). Years with admits > applications
+   (CUNY) are dropped; under 20 clean applications left → national rate only, flagged in the UI.
+2. **GPA term**: slope × (student GPA − center), center = the all-applicant SITHS GPA average for that
+   college (accepted-quartile midpoint − 1 when missing). The slope is fitted on all pooled individual points
+   and grows with selectivity; colleges with ≥15 decided points get a ridge-shrunk intercept/slope adjustment.
+   Optional SAT/ACT term the same way.
 3. **Adjustments (labelled heuristics, not fitted)**: rigor (APs vs SITHS caps 0/2(+1 AP Precalc)/4/4
    plus Multivariable Calc, SERP, college courses), ECs and clubs (tiered by level and leadership), in-state
    residency for publics and distance, first-gen, legacy, ED/EA. Each is scaled by the college's stated
@@ -38,7 +42,8 @@ prorated by the share of the student's years that fall in 2025-26 or later.
    are used for scholarship matching only.
 5. **Buckets**: reach < 25%, target 25–65%, safety > 65%; national rate < 15% is always a reach.
    Probabilities are clipped to [1%, 97%].
-6. **Validation**: leave-one-out on the pooled points — Brier score and AUC shown in the README.
+6. **Validation**: 5-fold cross-validation split by college (Brier, AUC, calibration bins) for the pooled
+   model; within-college 5-fold on held-out applicants for the per-college adjustment. Results in the README.
 
 ## App
 - `src/model.js` — pure JS, no modules or DOM, so it ports to Apps Script unchanged. Tested with `node --test`.

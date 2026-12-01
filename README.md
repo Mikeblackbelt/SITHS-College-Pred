@@ -26,9 +26,13 @@ All of it is in `src/model.js` (plain JS, runs unchanged in the browser, Node an
    With only a cumulative GPA, the shift is prorated by how many of grades 9–11 fall in 2025-26 or later.
 2. **Starting point.** SITHS's own admit rate at that college (recent classes weighted 1.5×; the class of 2027 is
    excluded because decisions are pending), blended with the college's national rate so small samples don't swing wildly.
+   Naviance's applied-minus-admitted count treats unreported outcomes as rejections, so the starting rate is recalibrated
+   with a fitted intercept and scale. Years where Naviance shows more admits than applications (CUNY uses one application
+   for many campuses) are dropped; if too little clean history is left, the row starts from the national rate and says so.
 3. **GPA and tests.** Distance from the average SITHS applicant to that college, with a slope fitted on every
-   test-reporting SITHS applicant pooled across colleges and steeper at more selective schools. A test score below the
-   usual range is ignored at test-optional colleges, since the student wouldn't send it.
+   test-reporting SITHS applicant pooled across colleges and steeper at more selective schools. Colleges with 15+ decided
+   individual applicants get their own small adjustment to the starting rate and GPA slope, shrunk toward the pooled model.
+   A test score below the usual range is ignored at test-optional colleges, since the student wouldn't send it.
 4. **Labelled adjustments** (heuristics, not fitted), each scaled by how important the college says the factor is
    and by selectivity: course rigor (APs taken vs. the SITHS caps 0 / 2 (+1 for AP Precalc after Algebra II) / 4 / 4,
    plus Multivariable Calc, SERP and college courses), activities (level × role × years), residency (only for students
@@ -44,8 +48,14 @@ SITHS-rate-only baseline; results are written to `src/params.js` and shown in th
 
 - 480 colleges with 2+ SITHS applications; 43,373 past applications (classes 2016–2026); 8,890 individual
   test-reporting applicants used to fit the slopes.
-- 5-fold cross-validation by college on 7,929 decided applicants: **Brier 0.115, AUC 0.934**, against
-  0.145 / 0.920 for SITHS's raw admit rate at each college alone.
+- 5-fold cross-validation by college on 7,929 decided test-reporting applicants: **Brier 0.093** against 0.145 for
+  SITHS's raw admit rate at each college alone. (AUC is 0.94 vs 0.92, but most of that comes from colleges differing in
+  selectivity, so the Brier gain is the more honest number.)
+- Calibration by fifths of predicted probability (predicted → actually admitted): 4% → 6%, 23% → 22%, 69% → 65%,
+  94% → 97%, 99% → 99%.
+- Per-college adjustments, checked on held-out applicants within each college: Brier 0.095 → 0.0915.
+- Caveat: everything is fitted on applicants who reported a test score, who skew stronger than the average applicant,
+  and Naviance gives their points without class years.
 - Niche grades for 214 of the 224 colleges with 10+ SITHS applicants; U.S. News ranks for 134.
 
 ## Run it
