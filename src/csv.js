@@ -37,7 +37,7 @@ function parseStudentsCsv(text) {
   if (head.indexOf('gradYear') < 0) return { students: students, errors: ['Missing header row with a gradYear column.'] };
   rows.slice(1).forEach(function (r, idx) {
     var line = idx + 2, o = {};
-    head.forEach(function (h, i) { o[h] = (r[i] || '').trim(); });
+    head.forEach(function (h, i) { o[h] = (r[i] || '').trim().replace(/^'(?=[=+\-@\t\r])/, ''); });
     var gy = optNum(o.gradYear);
     if (!gy || isNaN(gy) || gy < 2020 || gy > 2040) { errors.push('Row ' + line + ': gradYear "' + o.gradYear + '" is not a year — row skipped.'); return; }
     var s = { name: o.name || ('Student ' + line), gradYear: gy, gpaByYear: {}, courses: [], ecs: [], collegeNames: [] };
@@ -69,7 +69,12 @@ function parseStudentsCsv(text) {
   return { students: students, errors: errors };
 }
 
-function csvCell(v) { var s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function csvCell(v) {
+  var s = String(v == null ? '' : v);
+  // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) for non-numeric text.
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
 
 function studentsToCsv(students, nameOf) {
   var lines = [CSV_COLUMNS.join(',')];

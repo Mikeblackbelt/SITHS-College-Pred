@@ -36,6 +36,13 @@ test('roundTrip', () => {
   assert.deepEqual(b, a);
 });
 
+test('export neutralizes formula injection and import restores the text', () => {
+  const s = [{ name: '=HYPERLINK("http://x","y")', gradYear: 2027, gpaCum: 95, gpaByYear: {}, courses: [], ecs: [], collegeNames: [] }];
+  const csv = C.studentsToCsv(s);
+  assert.ok(!/\n=|,=/.test(csv));
+  assert.equal(C.parseStudentsCsv(csv).students[0].name, s[0].name);
+});
+
 test('missing header', () => {
   assert.ok(C.parseStudentsCsv('a,b\n1,2').errors[0].includes('gradYear'));
 });
