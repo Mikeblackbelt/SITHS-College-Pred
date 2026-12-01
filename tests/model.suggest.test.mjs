@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const M = require('../src/model.js');
+
+function college(u, st, rate, sithsAcc, extra = {}) {
+  return Object.assign({ u, n: u, y: { 2024: [20, sithsAcc, 0] }, acc: { gpa: [94, 97] }, all: { gpaAvg: 94.5, gpaCount: 20 }, pts: [],
+    p: { rate, st, control: 'Private nonprofit', majors: ['Engineering'], net: [[0, 30000, 20000], [30001, 48000, 22000], [110001, null, 50000]], factors: [] } }, extra);
+}
+const cs = [
+  college('A', 'NY', 80, 18), college('B', 'NY', 50, 10), college('C', 'PA', 10, 2),
+  college('D', 'MA', 30, 6), college('E', 'NY', 60, 14), college('F', 'CA', 70, 15),
+];
+const stu = { gradYear: 2026, gpaCum: 95, state: 'NY', courses: [], ecs: [] };
+
+test('bucketsNonOverlapping', () => {
+  const s = M.suggest(stu, cs, null, {});
+  const ids = [].concat(s.reach, s.target, s.safety).map(x => x.c.u);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(s.reach.some(x => x.c.u === 'C'));
+});
+
+test('filtersByState', () => {
+  const s = M.suggest(stu, cs, null, { states: ['NY'] });
+  for (const b of ['reach', 'target', 'safety']) for (const x of s[b]) assert.equal(x.c.p.st, 'NY');
+});
+
+test('filtersByNetCostForIncomeBand', () => {
+  const rich = M.suggest(Object.assign({}, stu, { income: 150000 }), cs, null, { maxNetCost: 30000 });
+  assert.equal(rich.reach.length + rich.target.length + rich.safety.length, 0);
+  const low = M.suggest(Object.assign({}, stu, { income: 25000 }), cs, null, { maxNetCost: 30000 });
+  assert.equal(low.reach.length + low.target.length + low.safety.length, cs.length);
+});
+
+test('ranksJoin: name normalization handles punctuation, "The", reordering, St./Saint', () => {
+  assert.equal(M.normName('University of California - Los Angeles'), M.normName('University of California, Los Angeles'));
+  assert.equal(M.normName('Bernard M. Baruch College - CUNY'), M.normName('CUNY Bernard M. Baruch College'));
+  assert.equal(M.normName('Cooper Union, The'), M.normName('The Cooper Union'));
+  assert.equal(M.normName("St. John's University"), M.normName("Saint John's University"));
+  const c = [college('X', 'CA', 9, 1, { n: 'University of California - Los Angeles' })];
+  M.joinRankings(c, [{ n: 'University of California, Los Angeles', grade: 'A+', rank: 17, st: 'CA' }],
+    { national: [{ name: 'University of California, Los Angeles', rank: 17 }], liberalArts: [] });
+  assert.equal(c[0].niche.grade, 'A+');
+  assert.equal(c[0].usnews.rank, 17);
+});

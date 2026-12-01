@@ -287,7 +287,78 @@ function validate(colleges, params) {
   return { n: ps.length, brier: brier(ps), auc: auc(ps, ys), baseBrier: brier(base), baseAuc: auc(base, ys) };
 }
 
+/* ---------- rankings join & suggestions ---------- */
+
+var NAME_STOP = { the: 1, of: 1, at: 1, and: 1, in: 1 };
+function normName(s) {
+  var t = String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\bst\.?(?=\s)/g, 'saint')
+    .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
+    .filter(function (w) { return w && !NAME_STOP[w]; });
+  var uniq = []; t.forEach(function (w) { if (uniq.indexOf(w) < 0) uniq.push(w); });
+  return uniq.sort().join(' ');
+}
+
+var NICHE_SCORE = { 'A+': 12, 'A': 11, 'A minus': 10, 'B+': 9, 'B': 8, 'B minus': 7, 'C+': 6, 'C': 5, 'C minus': 4, 'D+': 3, 'D': 2 };
+
+function joinRankings(colleges, niche, usnews) {
+  var nIdx = {}; (niche || []).forEach(function (r) { var k = normName(r.n); (nIdx[k] = nIdx[k] || []).push(r); });
+  var uIdx = {};
+  ['national', 'liberalArts'].forEach(function (list) {
+    ((usnews || {})[list] || []).forEach(function (r) { uIdx[normName(r.name)] = { list: list, rank: r.rank }; });
+  });
+  colleges.forEach(function (c) {
+    var k = normName(c.n), cands = nIdx[k] || [];
+    var hit = cands.filter(function (r) { return !r.st || !c.p || !c.p.st || r.st === c.p.st; })[0] || null;
+    if (hit) c.niche = { grade: hit.grade, rank: hit.rank };
+    if (uIdx[k]) c.usnews = uIdx[k];
+  });
+  return colleges;
+}
+
+function quality(c) {
+  var q = 0;
+  if (c.niche && NICHE_SCORE[c.niche.grade]) q = NICHE_SCORE[c.niche.grade];
+  if (c.usnews) q = Math.max(q, 12.5 - c.usnews.rank / 25);
+  if (!q && c.p && num(c.p.grad6) !== null) q = c.p.grad6 / 10;
+  return q;
+}
+
+function netCostFor(c, income) {
+  var net = (c.p && c.p.net) || [];
+  if (num(income) !== null) {
+    for (var i = 0; i < net.length; i++) {
+      var lo = net[i][0] || 0, hi = net[i][1];
+      if (income >= lo && (hi === null || hi === undefined || income <= hi)) return net[i][2];
+    }
+  }
+  return c.p ? (c.p.tuitOut || null) : null;
+}
+
+function suggest(student, colleges, params, filters) {
+  filters = filters || {};
+  var norm = normalizeStudent(student);
+  var out = { reach: [], target: [], safety: [] };
+  colleges.forEach(function (c) {
+    var p = c.p || {};
+    if (filters.states && filters.states.length && filters.states.indexOf(p.st) < 0) return;
+    if (filters.sizes && filters.sizes.length && filters.sizes.indexOf(p.size) < 0) return;
+    if (filters.majorArea && !(p.majors || []).some(function (m) { return String(m).toLowerCase().indexOf(String(filters.majorArea).toLowerCase()) >= 0; })) return;
+    var cost = netCostFor(c, num(+student.income));
+    if (num(filters.maxNetCost) !== null && cost !== null && cost > filters.maxNetCost) return;
+    var r = predict(student, c, params, norm);
+    if (num(filters.maxMiles) !== null && r.miles !== null && r.miles > filters.maxMiles) return;
+    out[r.bucket].push({ c: c, r: r, cost: cost, score: quality(c) + 10 * r.p });
+  });
+  var lim = filters.limit || 8;
+  ['reach', 'target', 'safety'].forEach(function (b) {
+    out[b].sort(function (x, y) { return y.score - x.score; });
+    out[b] = out[b].slice(0, lim);
+  });
+  return out;
+}
+
 if (typeof module !== 'undefined') module.exports = {
+  normName: normName, joinRankings: joinRankings, suggest: suggest, netCostFor: netCostFor, quality: quality,
   INFLATION_PTS: INFLATION_PTS, DEFAULT_PARAMS: DEFAULT_PARAMS, IMPORTANCE: IMPORTANCE,
   normalizeStudent: normalizeStudent, apCapFor: apCapFor, ecScore: ecScore, satEquivalent: satEquivalent,
   collegeStats: collegeStats, predict: predict, fitParams: fitParams, validate: validate, milesBetween: milesBetween,
