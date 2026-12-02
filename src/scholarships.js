@@ -39,6 +39,7 @@ function scholarshipPrompt(student, collegeNames, today) {
     '',
     'Search the web and return 10-15 scholarships whose next deadline is after today (or that recur annually with a known next cycle).',
     'Mix: local (Staten Island / NYC / New York State), national merit and STEM awards, awards tied to the student\'s activities or background, and named merit scholarships at the listed colleges.',
+    'Refer to the student as "the student" (no he/she) unless a gender is listed above.',
     'Only include a scholarship if you found its official page in your search results; use that page\'s URL. Skip anything you cannot verify. Do not invent amounts or deadlines — write "varies" or "see site" when unknown.',
     '',
     'Reply with a short sentence, then a JSON array in a ```json fenced block, each item:',
@@ -76,7 +77,7 @@ async function findScholarships(apiKey, student, collegeNames) {
         model: CLAUDE_MODEL,
         max_tokens: 16000,
         fallbacks: 'default',
-        tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 12 }],
+        tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 24 }],
         messages: messages,
       }),
     });
@@ -94,7 +95,9 @@ async function findScholarships(apiKey, student, collegeNames) {
   // Citations split one answer into several text blocks; join without separators so JSON strings stay intact.
   var text = (data.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
   var items = extractScholarshipJson(text);
-  return { items: items, note: items.length ? '' : 'No scholarships could be read from the response.' };
+  // The prose before the JSON carries Claude's caveats (unconfirmed dates, eligibility to check); shown collapsed.
+  var summary = text.split('```')[0].replace(/\*\*/g, '').trim().slice(0, 2000);
+  return { items: items, summary: summary, note: items.length ? '' : 'No scholarships could be read from the response.' };
 }
 
-if (typeof module !== 'undefined') module.exports = { scholarshipPrompt: scholarshipPrompt, extractScholarshipJson: extractScholarshipJson };
+if (typeof module !== 'undefined') module.exports = { scholarshipPrompt: scholarshipPrompt, extractScholarshipJson: extractScholarshipJson, findScholarships: findScholarships };

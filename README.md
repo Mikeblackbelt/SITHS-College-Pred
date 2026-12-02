@@ -93,4 +93,4 @@ for each college on the student's list are shown too, offline.
   while about 1 in 107 SITHS test-reporters below 96 was admitted. They stay in the reach bucket either way.
 - The black tick on each bar (Naviance's raw SITHS admit share) runs low, because Naviance counts unreported outcomes
   as rejections.
-- The scholarship search has not been run end to end yet; it needs a Claude API key pasted into the page.
+- Scholarship searches take about 1–1.5 minutes and cost a few API calls with up to 24 web searches each. Results include deadlines Claude could not confirm for the next cycle; check each official page.

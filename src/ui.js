@@ -356,6 +356,7 @@
     }).join('') + '</ul>' : '';
     var found = scholCache[s.id];
     var foundHtml = found ? (found.error ? '<div class="warnings">' + esc(found.error) + '</div>' : found.loading ? '<p class="muted" role="status">Searching the web for scholarships… this can take a minute.</p>' :
+      (found.summary ? '<details class="schol-notes"><summary>Notes from the search</summary><p class="muted" style="white-space:pre-line">' + esc(found.summary) + '</p></details>' : '') +
       (found.items.length ? '<ul class="schol">' + found.items.map(function (x) {
         var safeUrl = /^https?:\/\//i.test(x.url || '') ? x.url : '';
         return '<li><strong>' + (safeUrl ? '<a href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(x.name) + '</a>' : esc(x.name)) + '</strong>' +
