@@ -78,15 +78,13 @@ Student entries stay in the browser's local storage. CSV import/export columns:
 
 ## Hosting (Netlify)
 
-The live copy is a Netlify site behind one shared password (`netlify/edge-functions/auth.js`, a free edge function;
-the password is the `SITE_PASSWORD` environment variable on the site, and any username works). Netlify serves the
-single-file build; nothing is built there because the data stays out of git. To update it:
+The live copy is a public Netlify site: https://siths-college-odds.netlify.app. Netlify serves the single-file build
+(it embeds the college data); nothing is built there because the data stays out of git, and an `X-Robots-Tag` header
+keeps it out of search results. To update it:
 
 ```bash
 npm run build && netlify deploy --prod
 ```
-
-To change the password: `netlify env:set SITE_PASSWORD <new>`, then deploy again.
 
 ## Course requirements
 

@@ -6,3 +6,11 @@
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Keep the page (and its embedded data) out of search results.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
