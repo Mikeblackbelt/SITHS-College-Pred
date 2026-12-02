@@ -64,7 +64,9 @@ function isAdv(c) { return c.adv === true || /Multivariable|SERP|College Now|Fut
 
 function normalizeStudent(s) {
   var warnings = [];
-  var courses = s.courses || [];
+  // Required courses (Russian, English, APUSH, ...) are implied for every grade with an entry.
+  var courses = (typeof withRequiredCourses === 'function' ? withRequiredCourses
+    : typeof require === 'function' ? require('./courses.js').withRequiredCourses : function (x) { return x || []; })(s.courses);
   // GPA on historical (inflated) scale
   var gpaHist = null;
   var years = s.gpaByYear ? Object.keys(s.gpaByYear).filter(function (k) { return num(+s.gpaByYear[k]) !== null && s.gpaByYear[k] !== ''; }) : [];

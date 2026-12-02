@@ -29,7 +29,7 @@ fs.writeFileSync(path.join(root, 'data/bundle.js'), bundle);
 
 let html = rd('src/app.html');
 html = html.replace('<script src="../data/bundle.js"></script>', () => `<script>${bundle}</script>`);
-for (const f of ['params.js', 'courses.js', 'model.js', 'csv.js', 'scholarships.js', 'ui.js']) {
+for (const f of ['params.js', 'courses.js', 'model.js', 'csv.js', 'scholarships.js', 'ui.js', 'bridge.js']) {
   html = html.replace(`<script src="${f}"></script>`, () => `<script>\n${rd('src/' + f)}\n</script>`);
 }
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });

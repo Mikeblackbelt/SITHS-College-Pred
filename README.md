@@ -76,6 +76,41 @@ Student entries stay in the browser's local storage. CSV import/export columns:
 `name, gradYear, gpa_9, gpa_10, gpa_11, gpa_12, gpaCum, sat, act, state, borough, firstGen, income, major, courses, ecs, colleges`
 (see `src/csv.js` for the list formats, and `examples/sample_students.csv`).
 
+## Course requirements
+
+`src/courses.js` holds the SITHS requirements. Required courses are filled in for any grade with an entry, and count
+toward APs and rigor. The Courses section and `check_schedule` flag anything missing or not allowed.
+
+| Grade | Always | Pick |
+|---|---|---|
+| 9 | Russian, English 1 & 2, Chemistry / Lab, AP World 1 & 2 (no exam) | one math (Algebra I, Geometry, Algebra II); one semester of Intro CS or Intro AV |
+| 10 | English 3 & 4, AP World A 3 & 4 (exam) | Russian (basic or heritage advanced); math (Geometry, Algebra II or AP Precalculus, following 9th grade); Physics / Lab or AP Physics 1 (AP Physics 1 rules out AP CSP). CSP and CAD optional |
+| 11 | AP US History | anything else |
+| 12 | | at least one of AP US Government, AP Macroeconomics, Participation in Government |
+
+## Control it from Claude (MCP)
+
+`mcp/server.mjs` is an MCP server that drives the dashboard open in your browser, so Claude's edits show up live.
+
+```bash
+npm install && npm run build
+```
+
+- **Claude Code:** the repo's `.mcp.json` registers it as `siths-dashboard`; approve it when Claude Code asks.
+- **Claude Desktop / other clients:** add `{"command": "node", "args": ["<repo>/mcp/server.mjs"]}` to the client's MCP config.
+
+On the first tool call it opens `http://127.0.0.1:8765` (set `SITHS_MCP_PORT` to change it). Keep that tab open; the
+header shows "Claude connected" and what Claude last did. Student data stays in that browser's local storage, as before.
+
+Tools: `list_students`, `get_student`, `add_student`, `update_student`, `remove_student`, `show`, `get_course_catalog`,
+`set_courses`, `check_schedule`, `set_activities`, `search_colleges`, `set_colleges`, `get_predictions`,
+`suggest_colleges`, `compare_students`, `get_scholarship_profile`, `show_scholarships`, `export_csv`, `import_csv`.
+For scholarships without an API key, Claude takes the anonymized profile from `get_scholarship_profile`, searches with
+its own web tools and puts verified results on the page with `show_scholarships`.
+
+The bridge listens only on 127.0.0.1 and accepts calls only from the page it serves (Host, Origin and a custom header are
+checked), so other websites can't drive it. The same calls are available in the browser console as `window.SITHS`.
+
 ## Scholarships
 
 The page calls the Claude API (`claude-opus-5-5` with the web-search tool) straight from the browser using a key

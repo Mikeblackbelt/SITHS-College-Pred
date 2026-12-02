@@ -69,6 +69,17 @@ details.sec[open] > summary::after { content: "–"; }
 .grade .cap.over { color: var(--warn); font-weight: 600; }
 .courses { display: grid; grid-template-columns: 1fr; gap: .1rem; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; }
 .courses label { font-size: .88rem; }
+.req { display: flex; flex-wrap: wrap; gap: .3rem; margin: .2rem 0 .4rem; }
+.req span { font-size: .8rem; border: 1px solid var(--line); border-radius: 999px; padding: .05rem .55rem; color: var(--mist); }
+.pick { border: 1px solid var(--line); border-radius: 6px; padding: .3rem .55rem .4rem; margin: 0 0 .4rem; }
+.pick legend { font-size: .8rem; font-weight: 600; padding: 0 .25rem; color: var(--mist); }
+.pick label { font-size: .88rem; }
+.mcp { font-size: .8rem; font-weight: 600; border-radius: 999px; padding: .1rem .6rem; background: #1f7a4d; color: #fff; }
+.mcp.off { background: #8a5a14; }
+.mcp-flash { animation: mcpflash 1.2s ease-out; }
+@keyframes mcpflash { from { box-shadow: 0 0 0 4px rgba(242,107,33,.7); } to { box-shadow: 0 0 0 0 rgba(242,107,33,0); } }
+@media (prefers-reduced-motion: reduce) { .mcp-flash { animation: none; } }
+.grade .courses-h { font-size: .8rem; color: var(--mist); margin: .2rem 0; }
 .col-row { display: grid; gap: .35rem; align-items: center; margin-bottom: .35rem; }
 .ec-card { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .7rem; margin: .5rem 0; display: grid; gap: .45rem; }
 .ec-card input[data-f=name] { width: 100%; }
@@ -136,6 +147,7 @@ section.block { margin-top: 1rem; }
     </div>
     <div class="bar">
       <span id="dataStatus" class="muted" style="color:#d4e2f0"></span>
+      <span id="mcpStatus" class="mcp hidden" role="status"></span>
       <button id="themeBtn" class="ghost" style="color:#d4e2f0" aria-label="Switch light or dark theme">Theme</button>
     </div>
   </div>
@@ -179,5 +191,6 @@ section.block { margin-top: 1rem; }
 <script src="csv.js"></script>
 <script src="scholarships.js"></script>
 <script src="ui.js"></script>
+<script src="bridge.js"></script>
 </body>
 </html>

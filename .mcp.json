@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "siths-dashboard": {
+      "command": "node",
+      "args": ["mcp/server.mjs"]
+    }
+  }
+}

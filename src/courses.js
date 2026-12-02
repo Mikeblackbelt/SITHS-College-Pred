@@ -83,4 +83,86 @@ var SITHS_COURSES = [
   { name: 'CSI Future Ready: CSC 227 Game Programming', grades: [11, 12], adv: true },
 ];
 
-if (typeof module !== 'undefined') module.exports = { SITHS_COURSES: SITHS_COURSES };
+/* Required courses by grade.
+ * always: everyone takes these; they're implied for any grade where the student has entered a course.
+ * pick:   choose exactly one (or at least one when min/max say so).
+ * never:  pairs that can't be taken together in that grade. */
+var SITHS_REQUIREMENTS = {
+  9: {
+    always: ['Russian (regular track)', 'English 1 & 2', 'Chemistry / Lab', 'AP World History 1 & 2 (9th, exam in 10th)'],
+    pick: [
+      { key: 'math', label: 'Math', options: ['Algebra I', 'Geometry', 'Algebra II'] },
+      { key: 'intro', label: 'Intro CS or Intro AV (1 semester)', options: ['Computer Science & Engineering', 'Intro to AV Engineering & TV Studio'] },
+    ],
+  },
+  10: {
+    always: ['English 3 & 4', 'AP World History A 3 & 4'],
+    pick: [
+      { key: 'russian', label: 'Russian (basic or heritage advanced)', options: ['Russian (regular track)', 'Russian Accelerated / Advanced Heritage'] },
+      { key: 'math', label: 'Math', options: ['Geometry', 'Algebra II', 'AP Precalculus'] },
+      { key: 'physics', label: 'Physics', options: ['Physics / Lab', 'AP Physics 1'] },
+    ],
+    never: [['AP Physics 1', 'AP Computer Science Principles']],
+  },
+  11: { always: ['AP US History'] },
+  12: {
+    pick: [{ key: 'gov', label: 'Government (at least one)', min: 1, max: 3,
+      options: ['AP US Government & Politics', 'AP Macroeconomics', 'Participation in Government & Economics'] }],
+  },
+};
+var MATH_NEXT = { 'Algebra I': 'Geometry', 'Geometry': 'Algebra II', 'Algebra II': 'AP Precalculus' };
+
+function courseInfo(name) {
+  for (var i = 0; i < SITHS_COURSES.length; i++) if (SITHS_COURSES[i].name === name) return SITHS_COURSES[i];
+  return null;
+}
+function requiredFor(grade) { return SITHS_REQUIREMENTS[grade] || { always: [], pick: [] }; }
+
+/* Entered courses plus the always-required ones for every grade that has at least one entry. */
+function withRequiredCourses(courses) {
+  var out = (courses || []).slice(), seen = {};
+  out.forEach(function (c) { seen[c.grade + '|' + c.name] = true; });
+  [9, 10, 11, 12].forEach(function (g) {
+    if (!out.some(function (c) { return c.grade === g; })) return;
+    (requiredFor(g).always || []).forEach(function (n) {
+      if (seen[g + '|' + n]) return;
+      var d = courseInfo(n) || {};
+      out.push({ grade: g, name: n, ap: !!d.ap, adv: !!d.adv, required: true });
+      seen[g + '|' + n] = true;
+    });
+  });
+  return out;
+}
+
+/* Plain-language problems with a schedule. Only grades with at least one entered course are checked. */
+function scheduleIssues(courses) {
+  var issues = [], ord = { 9: '9th', 10: '10th', 11: '11th', 12: '12th' };
+  courses = courses || [];
+  var inGrade = function (g) { return courses.filter(function (c) { return c.grade === g; }).map(function (c) { return c.name; }); };
+  var list = function (a) { return a.length < 3 ? a.join(' or ') : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1]; };
+  [9, 10, 11, 12].forEach(function (g) {
+    var have = inGrade(g);
+    if (!have.length) return;
+    have.forEach(function (n) {
+      var d = courseInfo(n);
+      if (!d) issues.push(ord[g] + ' grade: "' + n + '" is not in the SITHS course guide.');
+      else if (d.grades.indexOf(g) < 0) issues.push(ord[g] + ' grade: ' + n + ' is offered only in grade ' + d.grades.join('/') + '.');
+    });
+    var R = requiredFor(g);
+    (R.pick || []).forEach(function (p) {
+      var n = p.options.filter(function (o) { return have.indexOf(o) >= 0; }).length, min = p.min || 1, max = p.max || 1;
+      if (n < min) issues.push(ord[g] + ' grade: pick ' + (max > 1 ? 'at least one of ' : '') + list(p.options) + '.');
+      else if (n > max) issues.push(ord[g] + ' grade: take only one of ' + list(p.options) + '.');
+    });
+    (R.never || []).forEach(function (pair) {
+      if (have.indexOf(pair[0]) >= 0 && have.indexOf(pair[1]) >= 0) issues.push(ord[g] + ' grade: ' + pair[0] + ' and ' + pair[1] + ' can\'t both be taken.');
+    });
+  });
+  var m9 = inGrade(9).filter(function (n) { return MATH_NEXT[n]; })[0];
+  var m10 = inGrade(10).filter(function (n) { return /^(Geometry|Algebra II|AP Precalculus)$/.test(n); })[0];
+  if (m9 && m10 && MATH_NEXT[m9] !== m10) issues.push('10th-grade math follows 9th: after ' + m9 + ' comes ' + MATH_NEXT[m9] + '.');
+  return issues;
+}
+
+if (typeof module !== 'undefined') module.exports = { SITHS_COURSES: SITHS_COURSES, SITHS_REQUIREMENTS: SITHS_REQUIREMENTS,
+  courseInfo: courseInfo, requiredFor: requiredFor, withRequiredCourses: withRequiredCourses, scheduleIssues: scheduleIssues };

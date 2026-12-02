@@ -65,26 +65,30 @@
   function setCompare(on) { compareMode = on; $('#compareBtn').setAttribute('aria-pressed', on); $('#studentView').classList.toggle('hidden', on); $('#compareView').classList.toggle('hidden', !on); }
 
   $('#csvImportBtn').onclick = function () { $('#csvIn').click(); };
+  function importCsvText(text) {
+    var r = parseStudentsCsv(text), unknown = [];
+    r.students.forEach(function (s) {
+      var st = Object.assign(blankStudent(s.name), s);
+      st.colleges = []; st.plans = {};
+      (s.collegeNames || []).forEach(function (cn) {
+        var c = findCollege(cn.name);
+        if (c) { st.colleges.push(c.u); st.plans[c.u] = cn.plan; } else unknown.push(cn.name);
+      });
+      delete st.collegeNames;
+      state.push(st);
+    });
+    if (r.students.length > 0 && state.length > r.students.length && isBlank(state[0])) state.shift();
+    active = Math.max(0, state.length - r.students.length);
+    save(); renderAll();
+    return { imported: r.students.length, errors: r.errors, unknownColleges: unknown };
+  }
   $('#csvIn').onchange = function (e) {
     var f = e.target.files[0]; if (!f) return;
     f.text().then(function (text) {
-      var r = parseStudentsCsv(text), unknown = [];
-      r.students.forEach(function (s) {
-        var st = Object.assign(blankStudent(s.name), s);
-        st.colleges = []; st.plans = {};
-        (s.collegeNames || []).forEach(function (cn) {
-          var c = findCollege(cn.name);
-          if (c) { st.colleges.push(c.u); st.plans[c.u] = cn.plan; } else unknown.push(cn.name);
-        });
-        delete st.collegeNames;
-        state.push(st);
-      });
-      if (r.students.length > 0 && state.length > r.students.length && isBlank(state[0])) state.shift();
-      active = Math.max(0, state.length - r.students.length);
-      save(); renderAll();
-      var msg = 'Imported ' + r.students.length + ' student' + (r.students.length === 1 ? '' : 's') + '.';
+      var r = importCsvText(text);
+      var msg = 'Imported ' + r.imported + ' student' + (r.imported === 1 ? '' : 's') + '.';
       if (r.errors.length) msg += '\n\n' + r.errors.join('\n');
-      if (unknown.length) msg += '\n\nColleges not found in the data: ' + unknown.join(', ');
+      if (r.unknownColleges.length) msg += '\n\nColleges not found in the data: ' + r.unknownColleges.join(', ');
       showNotice(msg);
       e.target.value = '';
     });
@@ -183,23 +187,43 @@
 
   function renderCourses() {
     var s = cur(), box = $('#courseBox');
-    box.innerHTML = [9, 10, 11, 12].map(function (g) {
-      var have = s.courses.filter(function (c) { return c.grade === g; });
-      var aps = have.filter(function (c) { var d = SITHS_COURSES.find(function (x) { return x.name === c.name; }); return d && d.ap; }).length;
-      var cap = apCapFor(g, s.courses);
-      var list = SITHS_COURSES.filter(function (c) { return c.grades.indexOf(g) >= 0; }).map(function (c) {
-        var on = have.some(function (h) { return h.name === c.name; });
-        return '<label class="inline"><input type="checkbox" data-g="' + g + '" data-c="' + esc(c.name) + '"' + (on ? ' checked' : '') + '> ' + esc(c.name) + '</label>';
+    var issues = scheduleIssues(s.courses);
+    var issueHtml = issues.length ? '<div class="warnings" role="status">' + issues.map(esc).join('<br>') + '</div>' : '';
+    box.innerHTML = issueHtml + '<p class="muted" style="margin:.2rem 0 0">Required courses are filled in for you. Pick one where asked, then tick electives.</p>' +
+      [9, 10, 11, 12].map(function (g) {
+        var R = requiredFor(g), always = R.always || [], picks = R.pick || [];
+        var have = s.courses.filter(function (c) { return c.grade === g; }).map(function (c) { return c.name; });
+        var taking = have.concat(always.filter(function (n) { return have.indexOf(n) < 0; }));
+        var aps = taking.filter(function (n) { var d = courseInfo(n); return d && d.ap; }).length;
+        var cap = apCapFor(g, s.courses);
+        var inPick = {}; picks.forEach(function (p) { p.options.forEach(function (o) { inPick[o] = 1; }); });
+        var req = always.length ? '<div class="req" aria-label="Required in ' + g + 'th grade">' + always.map(function (n) { return '<span>' + esc(n) + '</span>'; }).join('') + '</div>' : '';
+        var pickHtml = picks.map(function (p) {
+          var multi = (p.max || 1) > 1;
+          return '<fieldset class="pick"><legend>' + esc(p.label) + (multi ? '' : ' (pick one)') + '</legend>' + p.options.map(function (o) {
+            return '<label class="inline"><input type="' + (multi ? 'checkbox' : 'radio') + '" name="pk-' + g + '-' + p.key + '" data-g="' + g + '" data-c="' + esc(o) + '" data-pick="' + p.key + '"' +
+              (have.indexOf(o) >= 0 ? ' checked' : '') + '> ' + esc(o) + '</label>';
+          }).join('') + '</fieldset>';
+        }).join('');
+        var list = SITHS_COURSES.filter(function (c) { return c.grades.indexOf(g) >= 0 && always.indexOf(c.name) < 0 && !inPick[c.name]; }).map(function (c) {
+          return '<label class="inline"><input type="checkbox" data-g="' + g + '" data-c="' + esc(c.name) + '"' + (have.indexOf(c.name) >= 0 ? ' checked' : '') + '> ' + esc(c.name) + '</label>';
+        }).join('');
+        return '<div class="grade"><h4><span>' + g + 'th grade</span><span class="cap' + (aps > cap ? ' over' : '') + '">APs ' + aps + ' of ' + cap + ' allowed</span></h4>' +
+          req + pickHtml + '<div class="courses-h">' + (g >= 11 ? 'Electives (anything else you take)' : 'Electives') + '</div><div class="courses">' + list + '</div>' +
+          (have.length ? '<button type="button" class="ghost" data-clear="' + g + '">Clear ' + g + 'th grade</button>' : '') + '</div>';
       }).join('');
-      return '<div class="grade"><h4><span>' + g + 'th grade</span><span class="cap' + (aps > cap ? ' over' : '') + '">APs ' + aps + ' of ' + cap + ' allowed</span></h4><div class="courses">' + list + '</div></div>';
-    }).join('');
-    box.querySelectorAll('input[type=checkbox]').forEach(function (el) {
+    box.querySelectorAll('input[data-c]').forEach(function (el) {
       el.onchange = function () {
-        var g = +el.dataset.g, name = el.dataset.c, d = SITHS_COURSES.find(function (x) { return x.name === name; });
-        s.courses = s.courses.filter(function (c) { return !(c.grade === g && c.name === name); });
+        var g = +el.dataset.g, name = el.dataset.c, d = courseInfo(name);
+        var drop = [name];
+        if (el.type === 'radio') { var p = requiredFor(g).pick.filter(function (x) { return x.key === el.dataset.pick; })[0]; drop = p.options; }
+        s.courses = s.courses.filter(function (c) { return !(c.grade === g && drop.indexOf(c.name) >= 0); });
         if (el.checked) s.courses.push({ grade: g, name: name, ap: !!d.ap, adv: !!d.adv });
         save(); renderCourses(); renderResults();
       };
+    });
+    box.querySelectorAll('[data-clear]').forEach(function (b) {
+      b.onclick = function () { var g = +b.dataset.clear; s.courses = s.courses.filter(function (c) { return c.grade !== g; }); save(); renderCourses(); renderResults(); };
     });
   }
 
@@ -354,7 +378,7 @@
       var x = m.x, amt = x[1] || x[2] ? '$' + (x[1] ? Math.round(x[1]).toLocaleString() : '') + (x[2] && x[2] !== x[1] ? '–$' + Math.round(x[2]).toLocaleString() : '') : '';
       return '<li><strong>' + esc(x[0]) + '</strong> · ' + esc(m.c.n) + (amt ? ' <span class="amt">' + esc(amt) + '</span>' : '') + (x[3] ? ' <span class="muted">GPA ' + esc(x[3]) + '+</span>' : '') + '</li>';
     }).join('') + '</ul>' : '';
-    var found = scholCache[s.id];
+    var found = scholCache[s.id] || (s.scholarships && s.scholarships.items ? s.scholarships : null);
     var foundHtml = found ? (found.error ? '<div class="warnings">' + esc(found.error) + '</div>' : found.loading ? '<p class="muted" role="status">Searching the web for scholarships… this can take a minute.</p>' :
       (found.summary ? '<details class="schol-notes"><summary>Notes from the search</summary><p class="muted" style="white-space:pre-line">' + esc(found.summary) + '</p></details>' : '') +
       (found.items.length ? '<ul class="schol">' + found.items.map(function (x) {
@@ -404,4 +428,213 @@
     renderForm(); renderResults();
   }
   renderAll();
+
+  /* ---------- automation API (used by the MCP bridge, also callable from devtools as window.SITHS) ----------
+   * Every method takes one plain object and returns plain JSON, or throws an Error with a readable message.
+   * Students are addressed by name (case-insensitive) or 1-based tab number; omitted = the student on screen. */
+  function fail(msg) { throw new Error(msg); }
+  function pickStudent(ref) {
+    if (ref === undefined || ref === null || ref === '') return cur();
+    if (typeof ref === 'number' || /^\d+$/.test(String(ref))) { var i = +ref - 1; if (state[i]) return state[i]; fail('No student number ' + ref + '. There are ' + state.length + '.'); }
+    var lc = String(ref).trim().toLowerCase();
+    var hit = state.filter(function (x) { return String(x.name || '').toLowerCase() === lc; });
+    if (hit.length === 1) return hit[0];
+    if (hit.length > 1) fail('More than one student is named "' + ref + '"; use the tab number instead.');
+    fail('No student named "' + ref + '". Students: ' + state.map(function (x, j) { return (j + 1) + '. ' + x.name; }).join(', '));
+  }
+  function focusStudent(s) { var i = state.indexOf(s); if (i >= 0) { active = i; setCompare(false); } }
+  function gpaByGrade(s) { var o = {}; [9, 10, 11, 12].forEach(function (g) { var v = s.gpaByYear[yearKey(s.gradYear, g)]; if (v != null) o[g] = v; }); return o; }
+  function incomeBand(v) {
+    if (v === null || v === '' || v === undefined) return '';
+    v = +v; if (!isFinite(v)) fail('income must be a number of dollars per year.');
+    return v < 30000 ? 25000 : v < 48000 ? 40000 : v < 75000 ? 60000 : v < 110000 ? 90000 : 150000;
+  }
+  var NUM_FIELDS = { gpaCum: [50, 105], sat: [400, 1600], act: [1, 36] };
+  function applyProfile(s, f) {
+    f = f || {};
+    if (f.name !== undefined) s.name = String(f.name).slice(0, 60) || s.name;
+    if (f.gradYear !== undefined) {
+      var gy = +f.gradYear; if (!(gy >= 2026 && gy <= 2030)) fail('gradYear must be 2026-2030.');
+      var moved = {}; [9, 10, 11, 12].forEach(function (g) { var old = yearKey(s.gradYear, g); if (s.gpaByYear[old] != null) moved[yearKey(gy, g)] = s.gpaByYear[old]; });
+      s.gpaByYear = moved; s.gradYear = gy;
+    }
+    Object.keys(NUM_FIELDS).forEach(function (k) {
+      if (f[k] === undefined) return;
+      if (f[k] === null || f[k] === '') { s[k] = null; return; }
+      var v = +f[k], r = NUM_FIELDS[k]; if (!(v >= r[0] && v <= r[1])) fail(k + ' must be between ' + r[0] + ' and ' + r[1] + '.'); s[k] = v;
+    });
+    if (f.gpaByGrade) Object.keys(f.gpaByGrade).forEach(function (g) {
+      if ([9, 10, 11, 12].indexOf(+g) < 0) fail('gpaByGrade keys are grades 9-12.');
+      var k = yearKey(s.gradYear, +g), v = f.gpaByGrade[g];
+      if (v === null || v === '') delete s.gpaByYear[k];
+      else { v = +v; if (!(v >= 50 && v <= 105)) fail('GPA must be on the 100-point scale.'); s.gpaByYear[k] = v; }
+    });
+    if (f.state !== undefined) { var st = String(f.state || 'NY').toUpperCase(); if (!/^[A-Z]{2}$/.test(st)) fail('state is a 2-letter code.'); s.state = st; }
+    if (f.borough !== undefined) { var bs = Object.keys(BOROUGHS).concat(['Outside NYC']); if (bs.indexOf(f.borough) < 0) fail('borough must be one of: ' + bs.join(', ')); s.borough = f.borough; }
+    if (f.income !== undefined) s.income = incomeBand(f.income);
+    if (f.firstGen !== undefined) s.firstGen = !!f.firstGen;
+    ['major', 'race', 'gender', 'heritage'].forEach(function (k) { if (f[k] !== undefined) s[k] = String(f[k] || '').slice(0, 120); });
+    if (f.filters) ['states', 'maxNetCost', 'maxMiles', 'majorArea'].forEach(function (k) { if (f.filters[k] !== undefined) s.filters[k] = f.filters[k] == null ? '' : String(f.filters[k]); });
+  }
+  function catalogMatch(name, grade) {
+    var n = String(name || '').trim(), lc = n.toLowerCase();
+    var exact = SITHS_COURSES.filter(function (c) { return c.name.toLowerCase() === lc; });
+    if (exact.length) return exact[0];
+    var pool = SITHS_COURSES.filter(function (c) { return grade == null || c.grades.indexOf(grade) >= 0; });
+    var sub = pool.filter(function (c) { return c.name.toLowerCase().indexOf(lc) >= 0; });
+    if (sub.length === 1) return sub[0];
+    fail('Course "' + n + '" ' + (sub.length ? 'matches several: ' + sub.map(function (c) { return c.name; }).join('; ') : 'is not in the SITHS course guide' + (grade ? ' for grade ' + grade : '')) + '. Use get_course_catalog for exact names.');
+  }
+  function scheduleView(s) {
+    var all = withRequiredCourses(s.courses), out = {};
+    [9, 10, 11, 12].forEach(function (g) {
+      var list = all.filter(function (c) { return c.grade === g; });
+      if (!list.length) return;
+      out[g] = { courses: list.map(function (c) { return c.name + (c.required ? ' (required)' : ''); }),
+        aps: list.filter(function (c) { var d = courseInfo(c.name); return d && d.ap; }).length, apCap: apCapFor(g, s.courses) };
+    });
+    return { byGrade: out, issues: scheduleIssues(s.courses) };
+  }
+  function studentView(s) {
+    var n = normalizeStudent(withGeo(s));
+    return { number: state.indexOf(s) + 1, name: s.name, gradYear: s.gradYear, gpaByGrade: gpaByGrade(s), gpaCum: s.gpaCum, sat: s.sat, act: s.act,
+      gpaOnOldScale: n.gpaHist === null ? null : +n.gpaHist.toFixed(2), rigor: n.rigor === null ? null : Math.round(n.rigor * 100),
+      state: s.state, borough: s.borough, income: s.income === '' ? null : s.income, firstGen: s.firstGen, major: s.major,
+      race: s.race, gender: s.gender, heritage: s.heritage, schedule: scheduleView(s), activities: s.ecs,
+      colleges: s.colleges.map(function (u) { return { name: byU[u] ? byU[u].n : u, plan: s.plans[u] || 'RD', legacy: s.legacy.indexOf(u) >= 0 }; }),
+      filters: s.filters, warnings: n.warnings };
+  }
+  function collegeBrief(c, r) {
+    var st = r ? r.stats : collegeStats(c);
+    var o = { name: c.n, location: [c.p.city, c.p.st].filter(Boolean).join(', '),
+      overallAdmitRate: st.nationalRate === null ? null : Math.round(st.nationalRate * 100) + '%',
+      sithsHistory: st.unreliable ? 'inconsistent Naviance counts' : st.nApplied ? st.nAccepted + ' of ' + st.nApplied + ' admitted' : 'none',
+      niche: c.niche ? c.niche.grade : null, usNews: c.usnews ? '#' + c.usnews.rank + (c.usnews.list === 'liberalArts' ? ' liberal arts' : ' national') : null };
+    if (r) { o.chance = Math.round(r.p * 100) + '%'; o.bucket = r.bucket; }
+    return o;
+  }
+  function predictRows(s) {
+    var stu = withGeo(s), norm = normalizeStudent(stu);
+    return s.colleges.map(function (u) { var c = byU[u]; if (!c) return null; var r = predict(stu, c, PARAMS, norm);
+      var o = collegeBrief(c, r); o.plan = s.plans[u] || 'RD';
+      o.breakdown = {}; Object.keys(PART_LABEL).forEach(function (k) { if (k !== 'base' && Math.abs(r.parts[k]) > 1e-6) var d = Math.round(pp(r, k) * 100); o.breakdown[PART_LABEL[k]] = (d > 0 ? '+' : '') + d + ' pts'; });
+      o._p = r.p; return o;
+    }).filter(Boolean).sort(function (a, b) { return b._p - a._p; }).map(function (o) { delete o._p; return o; });
+  }
+  function done(s) { save(); if (s) focusStudent(s); renderAll(); }
+
+  var API = {
+    listStudents: function () {
+      return { active: active + 1, students: state.map(function (s, i) { return { number: i + 1, name: s.name, gradYear: s.gradYear, colleges: s.colleges.length, courses: s.courses.length, activities: s.ecs.length }; }) };
+    },
+    getStudent: function (a) { var s = pickStudent(a.student); return studentView(s); },
+    addStudent: function (a) {
+      var s = blankStudent(a.name || ('Student ' + (state.length + 1)));
+      applyProfile(s, a);
+      if (state.length === 1 && isBlank(state[0]) && !state[0].courses.length && !state[0].ecs.length) state[0] = s; else state.push(s);
+      done(s); return studentView(s);
+    },
+    updateStudent: function (a) { var s = pickStudent(a.student); applyProfile(s, a); done(s); return studentView(s); },
+    removeStudent: function (a) {
+      var s = pickStudent(a.student), i = state.indexOf(s);
+      if (state.length === 1) state[0] = blankStudent('Student 1'); else state.splice(i, 1);
+      active = 0; done(); return { removed: s.name, remaining: state.map(function (x) { return x.name; }) };
+    },
+    show: function (a) {
+      if (a.view === 'compare') { setCompare(true); renderAll(); return { showing: 'compare' }; }
+      var s = pickStudent(a.student); focusStudent(s); renderAll(); return { showing: s.name };
+    },
+    courseCatalog: function (a) {
+      var gs = a.grade ? [+a.grade] : [9, 10, 11, 12];
+      var out = {};
+      gs.forEach(function (g) {
+        var R = requiredFor(g);
+        out[g] = { required: R.always || [], pickOne: (R.pick || []).map(function (p) { return { label: p.label, options: p.options, atLeastOne: (p.max || 1) > 1 }; }),
+          cannotCombine: R.never || [], apCap: g === 9 ? 0 : g === 10 ? '2 (3 with AP Precalculus after Algebra II in 9th)' : 4,
+          electives: SITHS_COURSES.filter(function (c) { return c.grades.indexOf(g) >= 0; }).map(function (c) { return c.name + (c.ap ? ' [AP]' : c.adv ? ' [advanced]' : ''); }) };
+      });
+      return out;
+    },
+    setCourses: function (a) {
+      var s = pickStudent(a.student), mode = a.mode || 'add', list = a.courses || [];
+      var resolved = list.map(function (x) { var g = +x.grade; if ([9, 10, 11, 12].indexOf(g) < 0) fail('Each course needs a grade 9-12.'); var d = catalogMatch(x.name, g); return { grade: g, name: d.name, ap: !!d.ap, adv: !!d.adv }; });
+      if (mode === 'replace') { var gs = {}; resolved.forEach(function (c) { gs[c.grade] = 1; }); if (a.grades) a.grades.forEach(function (g) { gs[g] = 1; }); s.courses = s.courses.filter(function (c) { return !gs[c.grade]; }); }
+      resolved.forEach(function (c) {
+        s.courses = s.courses.filter(function (x) { return !(x.grade === c.grade && x.name === c.name); });
+        if (mode !== 'remove') s.courses.push(c);
+      });
+      done(s); return scheduleView(s);
+    },
+    checkSchedule: function (a) { return scheduleView(pickStudent(a.student)); },
+    setActivities: function (a) {
+      var s = pickStudent(a.student), mode = a.mode || 'add';
+      var items = (a.activities || []).map(function (e) {
+        var type = e.type || 'activity'; if (!EC_TYPES[type]) fail('type must be one of: ' + Object.keys(EC_TYPES).join(', '));
+        var roles = EC_TYPES[type].roles, role = e.role || roles[0]; if (roles.indexOf(role) < 0) fail('role for ' + type + ' must be one of: ' + roles.join(', '));
+        var level = e.level || 'school'; if (!LEVEL_LABEL[level]) fail('level must be one of: ' + Object.keys(LEVEL_LABEL).join(', '));
+        if (!String(e.name || '').trim()) fail('Each activity needs a name.');
+        return { type: type, name: String(e.name).trim().slice(0, 120), role: role, level: level, years: Math.max(1, Math.min(4, +e.years || 1)) };
+      });
+      if (mode === 'replace') s.ecs = items;
+      else if (mode === 'remove') { var names = items.map(function (e) { return e.name.toLowerCase(); }); s.ecs = s.ecs.filter(function (e) { return names.indexOf(String(e.name).toLowerCase()) < 0; }); }
+      else s.ecs = s.ecs.concat(items);
+      done(s); return { activities: s.ecs, activityScore: Math.round(ecScore(s.ecs) * 100) };
+    },
+    searchColleges: function (a) {
+      var q = String(a.query || '').trim(); if (!q) fail('query is required.');
+      var exact = findCollege(q), key = normName(q, true), words = q.toLowerCase().split(/\s+/);
+      var hits = colleges.filter(function (c) { var n = c.n.toLowerCase(); return c === exact || normName(c.n, true).indexOf(key) >= 0 || words.every(function (w) { return n.indexOf(w) >= 0; }); });
+      hits.sort(function (x, y) { return (y === exact) - (x === exact) || collegeStats(y).nApplied - collegeStats(x).nApplied; });
+      return hits.slice(0, Math.min(25, a.limit || 10)).map(function (c) { return collegeBrief(c); });
+    },
+    setColleges: function (a) {
+      var s = pickStudent(a.student), mode = a.mode || 'add', notFound = [];
+      var found = (a.colleges || []).map(function (x) { var c = findCollege(x.name); if (!c) { notFound.push(x.name); return null; } return { c: c, x: x }; }).filter(Boolean);
+      if (mode === 'replace') { s.colleges = []; s.plans = {}; s.legacy = []; }
+      found.forEach(function (f) {
+        var u = f.c.u;
+        if (mode === 'remove') { s.colleges = s.colleges.filter(function (v) { return v !== u; }); delete s.plans[u]; s.legacy = s.legacy.filter(function (v) { return v !== u; }); return; }
+        if (s.colleges.indexOf(u) < 0) s.colleges.push(u);
+        if (f.x.plan) { var p = String(f.x.plan).toUpperCase(); if (['RD', 'EA', 'REA', 'ED', 'ED2'].indexOf(p) < 0) fail('plan must be RD, EA, REA, ED or ED2.'); s.plans[u] = p; }
+        if (f.x.legacy !== undefined) { s.legacy = s.legacy.filter(function (v) { return v !== u; }); if (f.x.legacy) s.legacy.push(u); }
+      });
+      done(s);
+      var out = { colleges: s.colleges.map(function (u) { return byU[u] ? byU[u].n : u; }) };
+      if (notFound.length) out.notFound = notFound.map(function (n) { return { name: n, didYouMean: API.searchColleges({ query: n.split(/[\s,]+/).filter(function (w) { return w.length > 3; }).slice(0, 2).join(' ') || n, limit: 3 }).map(function (c) { return c.name; }) }; });
+      return out;
+    },
+    predictions: function (a) { var s = pickStudent(a.student); focusStudent(s); renderAll(); var v = studentView(s); return { student: s.name, gpaOnOldScale: v.gpaOnOldScale, rigor: v.rigor, warnings: v.warnings, colleges: predictRows(s) }; },
+    suggestColleges: function (a) {
+      var s = pickStudent(a.student);
+      if (a.filters) applyProfile(s, { filters: a.filters });
+      done(s);
+      var f = s.filters, states = f.states ? f.states.split(/[\s,]+/).filter(Boolean).map(function (x) { return x.toUpperCase(); }) : [];
+      var sug = suggest(withGeo(s), colleges.filter(function (c) { return collegeStats(c).nApplied >= 3 && s.colleges.indexOf(c.u) < 0; }), PARAMS,
+        { states: states, maxNetCost: f.maxNetCost === '' ? null : +f.maxNetCost, maxMiles: f.maxMiles === '' ? null : +f.maxMiles, majorArea: f.majorArea || null, limit: a.limit || 8 });
+      var map = function (x) { var o = collegeBrief(x.c, x.r); if (x.cost) o.netCostPerYear = '$' + Math.round(x.cost / 1000) + 'k'; if (x.r.miles != null) o.miles = Math.round(x.r.miles); return o; };
+      return { filters: f, reach: sug.reach.map(map), target: sug.target.map(map), safety: sug.safety.map(map) };
+    },
+    compareStudents: function () {
+      setCompare(true); renderAll();
+      return state.map(function (s) { return { student: s.name, colleges: predictRows(s).map(function (r) { return r.name + ': ' + r.chance + ' ' + r.bucket; }) }; });
+    },
+    scholarshipProfile: function (a) {
+      var s = pickStudent(a.student);
+      return { student: s.name, note: 'The prompt carries profile attributes only, never the name. Search with your own web tools, then call show_scholarships.',
+        prompt: scholarshipPrompt(withGeo(s), s.colleges.map(function (u) { return byU[u] && byU[u].n; }).filter(Boolean)) };
+    },
+    showScholarships: function (a) {
+      var s = pickStudent(a.student);
+      var items = (a.scholarships || []).filter(function (x) { return x && x.name; }).slice(0, 40).map(function (x) {
+        var o = {}; ['name', 'sponsor', 'amount', 'deadline', 'eligibility', 'url', 'why'].forEach(function (k) { if (x[k] != null) o[k] = String(x[k]).slice(0, 600); });
+        if (o.url && !/^https?:\/\//i.test(o.url)) delete o.url; return o;
+      });
+      s.scholarships = { items: items, summary: a.notes ? String(a.notes).slice(0, 2000) : '', note: items.length ? '' : 'No scholarships were added.' };
+      delete scholCache[s.id];
+      done(s); return { student: s.name, shown: items.length };
+    },
+    exportCsv: function () { return { csv: studentsToCsv(state, function (u) { return byU[u] ? byU[u].n : u; }) }; },
+    importCsv: function (a) { if (!a.csv) fail('csv text is required.'); return importCsvText(String(a.csv)); },
+  };
+  window.SITHS = API;
 })();
