@@ -18,12 +18,13 @@ Starts as a local HTML page for review; later ported to Google Apps Script.
   colleges the list missed (`data/niche_extra.tsv`).
 - **US News** — rank from search, never from memory.
 
-## Grade inflation
-School years before 2025-26 were ~2 points inflated (100-point scale). Every historical application
-used only pre-2025-26 grades, so all history sits on the inflated scale. Students enter GPA per school
-year; years from 2025-26 on get +2 to put the student on the historical scale (equivalently, deflate
-history and the student's own pre-2025-26 years by 2). If only a cumulative GPA is given, the shift is
-prorated by the share of the student's years that fall in 2025-26 or later.
+## Grading change (replaces the earlier flat +2)
+Before 2025-26, each final course grade was rounded to a whole number (.5 down) and raised to the top of
+its letter band (97–100→100, 93–96→96, 90–92→92, 87–89→89, 83–86→86, 80–82→82, 77–79→79, 73–76→76,
+70–72→72, 65–69→69; F unchanged). The cumulative GPA is the average of those rounded course grades (Naviance
+GPAs are continuous). All history sits on that scale. Students enter GPA per school year; years from 2025-26
+on are converted with the expected rounded value, assuming course grades ~ Normal(average, 2.5) capped at 100.
+Cumulative-only entries are converted for the share of grades 9–11 in 2025-26 or later.
 
 ## Model (per student × college, logit space)
 1. **Base rate**: SITHS accepted / applied (classes ≤2026, recency-weighted), shrunk toward the national

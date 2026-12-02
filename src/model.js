@@ -1,11 +1,16 @@
 /* SITHS College Predictor — scoring model.
  * Plain JS, no modules or DOM, so the same file runs in the browser, in Node tests and in Google Apps Script.
  *
- * GPA scale: every historical SITHS application used grades from school years before 2025-26, which were
- * ~2 points inflated. Students are put on that historical scale: grades from 2025-26 onward get +2.
+ * GPA scale: before 2025-26, SITHS raised every final course grade to the top of its letter band
+ * (rounded to a whole number first: 96.6+ -> 100, 92.6+ -> 96, 89.6+ -> 92, 86.6+ -> 89, ...). Every historical
+ * application used only those years, so students' grades from 2025-26 onward are converted through the same table.
+ * Students enter yearly averages, so the conversion takes the expected rounded value with course grades spread
+ * around the average (COURSE_SPREAD). Roughly +2 for a typical SITHS student, more near 97+, less near 93.
  */
-var INFLATION_PTS = 2;
 var FIRST_DEFLATED_YEAR = 2025;      // school year 2025-26
+var COURSE_SPREAD = 2.5;             // assumed SD of course grades around a student's yearly average
+// [lowest whole-number grade in band, value it was raised to]
+var OLD_BANDS = [[97, 100], [93, 96], [90, 92], [87, 89], [83, 86], [80, 82], [77, 79], [73, 76], [70, 72], [65, 69]];
 var PENDING_CLASS = 2027;            // class years >= this have no outcomes yet
 var SI_HOME = { lat: 40.5795, lon: -74.1502 }; // Staten Island
 
@@ -25,6 +30,24 @@ function num(x) { return typeof x === 'number' && isFinite(x) ? x : null; }
 /* ---------- student ---------- */
 
 function schoolYearStart(key) { var m = String(key).match(/(\d{4})/); return m ? +m[1] : null; }
+
+/* One final course grade -> what the pre-2025-26 system would have recorded. */
+function oldScaleGrade(x) {
+  var r = Math.ceil(x - 0.5); // whole number, .5 rounds down (96.5 -> 96, 96.6 -> 97)
+  for (var i = 0; i < OLD_BANDS.length; i++) if (r >= OLD_BANDS[i][0]) return OLD_BANDS[i][1];
+  return r; // F grades were left as they were
+}
+
+/* A yearly average on the current scale -> expected average on the old scale, with course grades
+ * ~ Normal(avg, COURSE_SPREAD) capped at 100. */
+function oldScaleAverage(avg) {
+  var sd = COURSE_SPREAD, total = 0, wsum = 0;
+  for (var z = -4; z <= 4.0001; z += 0.05) {
+    var w = Math.exp(-z * z / 2);
+    total += w * oldScaleGrade(Math.min(100, avg + z * sd)); wsum += w;
+  }
+  return total / wsum;
+}
 
 function apCapFor(grade, courses) {
   if (grade <= 9) return 0;
@@ -49,14 +72,15 @@ function normalizeStudent(s) {
     var sum = 0;
     years.forEach(function (k) {
       var g = +s.gpaByYear[k], y = schoolYearStart(k);
-      sum += g + (y !== null && y >= FIRST_DEFLATED_YEAR ? INFLATION_PTS : 0);
+      sum += y !== null && y >= FIRST_DEFLATED_YEAR ? oldScaleAverage(g) : g;
     });
     gpaHist = sum / years.length;
   } else if (num(+s.gpaCum) !== null && s.gpaCum !== '' && s.gpaCum != null) {
-    // GPA at application covers grades 9-11: school years starting gradYear-4 .. gradYear-2
+    // GPA at application covers grades 9-11: school years starting gradYear-4 .. gradYear-2.
+    // Pre-2025-26 years are already on the old scale; later years are converted.
     var g9 = (+s.gradYear || 2027) - 4, deflated = 0;
     for (var y = g9; y <= g9 + 2; y++) if (y >= FIRST_DEFLATED_YEAR) deflated++;
-    gpaHist = +s.gpaCum + INFLATION_PTS * deflated / 3;
+    gpaHist = (+s.gpaCum * (3 - deflated) + oldScaleAverage(+s.gpaCum) * deflated) / 3;
   } else {
     warnings.push('No GPA entered');
   }
@@ -478,7 +502,7 @@ function suggest(student, colleges, params, filters) {
 
 if (typeof module !== 'undefined') module.exports = {
   normName: normName, nameVariants: nameVariants, joinRankings: joinRankings, suggest: suggest, netCostFor: netCostFor, quality: quality,
-  INFLATION_PTS: INFLATION_PTS, DEFAULT_PARAMS: DEFAULT_PARAMS, IMPORTANCE: IMPORTANCE,
+  oldScaleGrade: oldScaleGrade, oldScaleAverage: oldScaleAverage, DEFAULT_PARAMS: DEFAULT_PARAMS, IMPORTANCE: IMPORTANCE,
   normalizeStudent: normalizeStudent, apCapFor: apCapFor, ecScore: ecScore, satEquivalent: satEquivalent,
   collegeStats: collegeStats, predict: predict, fitParams: fitParams, validate: validate, validateAdj: validateAdj, collegeAdj: collegeAdj, milesBetween: milesBetween,
 };

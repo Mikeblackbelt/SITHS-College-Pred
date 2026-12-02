@@ -21,9 +21,12 @@ The repo is public; the scraped data never is. `data/` and `dist/` are in `.giti
 
 All of it is in `src/model.js` (plain JS, runs unchanged in the browser, Node and Apps Script).
 
-1. **Grade inflation.** School years before 2025-26 were about 2 points inflated. Every past application used only
-   those years, so history stays on the inflated scale and a student's grades from 2025-26 onward get **+2**.
-   With only a cumulative GPA, the shift is prorated by how many of grades 9–11 fall in 2025-26 or later.
+1. **Grading change.** Before 2025-26, every final course grade was rounded to a whole number (.5 down) and raised to the
+   top of its letter band: 97–100 → 100, 93–96 → 96, 90–92 → 92, 87–89 → 89, 83–86 → 86, 80–82 → 82, 77–79 → 79,
+   73–76 → 76, 70–72 → 72, 65–69 → 69. Every past application used only those years, so history stays on that scale and
+   a student's 2025-26-and-later yearly averages are converted through the same table. Because only yearly averages are
+   entered, the conversion assumes course grades spread about ±2.5 points around the average (93 → 94.3, 95 → 96.4,
+   97 → 98.1). With only a cumulative GPA, the conversion is applied to the share of grades 9–11 in 2025-26 or later.
 2. **Starting point.** SITHS's own admit rate at that college (recent classes weighted 1.5×; the class of 2027 is
    excluded because decisions are pending), blended with the college's national rate so small samples don't swing wildly.
    Naviance's applied-minus-admitted count treats unreported outcomes as rejections, so the starting rate is recalibrated

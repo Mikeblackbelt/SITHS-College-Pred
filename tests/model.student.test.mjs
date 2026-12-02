@@ -4,18 +4,30 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const M = require('../src/model.js');
 
-test('perYear: years from 2025-26 on get +2', () => {
-  const r = M.normalizeStudent({ gradYear: 2027, gpaByYear: { '2024-25': 95, '2025-26': 93 }, courses: [] });
-  assert.equal(r.gpaHist, 95);
+test('oldScaleGrade: whole-number rounding (.5 down), then top of the letter band', () => {
+  const cases = [[96.6, 100], [96.5, 96], [100, 100], [92.6, 96], [92.5, 92], [89.6, 92], [89.5, 89], [86.6, 89],
+    [86.5, 86], [82.6, 86], [80, 82], [77, 79], [74, 76], [70, 72], [65, 69], [64.4, 64]];
+  for (const [x, want] of cases) assert.equal(M.oldScaleGrade(x), want, `oldScaleGrade(${x})`);
 });
 
-test('cumulativeOnly: prorated shift by share of non-inflated years (9-11)', () => {
+test('oldScaleAverage: increasing, about +2 for a typical SITHS average, near 100 at the top', () => {
+  let prev = 0;
+  for (let g = 85; g <= 100; g += 0.5) { const v = M.oldScaleAverage(g); assert.ok(v >= prev - 1e-9); prev = v; }
+  const d94 = M.oldScaleAverage(94) - 94;
+  assert.ok(d94 > 1.3 && d94 < 2.7, `shift at 94 was ${d94}`);
+  assert.ok(M.oldScaleAverage(99) > 99 && M.oldScaleAverage(99) <= 100);
+});
+
+test('perYear: only years from 2025-26 on are converted', () => {
+  const r = M.normalizeStudent({ gradYear: 2027, gpaByYear: { '2024-25': 95, '2025-26': 93 }, courses: [] });
+  assert.ok(Math.abs(r.gpaHist - (95 + M.oldScaleAverage(93)) / 2) < 1e-9);
+});
+
+test('cumulativeOnly: converted for the share of grades 9-11 in 2025-26 or later', () => {
   const r = M.normalizeStudent({ gradYear: 2027, gpaCum: 94, courses: [] });
-  assert.ok(Math.abs(r.gpaHist - (94 + 2 / 3)) < 1e-9);
-  const r2 = M.normalizeStudent({ gradYear: 2026, gpaCum: 94, courses: [] });
-  assert.equal(r2.gpaHist, 94);
-  const r3 = M.normalizeStudent({ gradYear: 2029, gpaCum: 94, courses: [] });
-  assert.equal(r3.gpaHist, 96);
+  assert.ok(Math.abs(r.gpaHist - (94 * 2 + M.oldScaleAverage(94)) / 3) < 1e-9);
+  assert.equal(M.normalizeStudent({ gradYear: 2026, gpaCum: 94, courses: [] }).gpaHist, 94);
+  assert.ok(Math.abs(M.normalizeStudent({ gradYear: 2029, gpaCum: 94, courses: [] }).gpaHist - M.oldScaleAverage(94)) < 1e-9);
 });
 
 test('apOverCap: rigor capped and warning issued', () => {
