@@ -1,0 +1,8 @@
+# Deployed from a local build: the scraped data never enters git, so Netlify doesn't build anything.
+#   npm run build && netlify deploy --prod
+[build]
+  publish = "dist/netlify"
+  command = ""
+
+[build.environment]
+  NODE_VERSION = "22"

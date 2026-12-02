@@ -4,7 +4,7 @@
  * Privacy: the prompt carries profile attributes only — never the student's name. */
 var CLAUDE_MODEL = 'claude-opus-5-5';
 
-function scholarshipPrompt(student, collegeNames, today) {
+function scholarshipPrompt(student, collegeNames, today, offline) {
   // Real (unadjusted) GPA: scholarship cutoffs use the transcript, not the inflation-matched number.
   var vals = Object.keys(student.gpaByYear || {}).map(function (k) { return +student.gpaByYear[k]; }).filter(isFinite);
   var g = vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length
@@ -37,10 +37,14 @@ function scholarshipPrompt(student, collegeNames, today) {
     'Student profile:',
     lines.map(function (l) { return '- ' + l; }).join('\n'),
     '',
-    'Search the web and return 10-15 scholarships whose next deadline is after today (or that recur annually with a known next cycle).',
+    offline
+      ? 'You cannot browse the web. From what you know, list 10-15 well-established scholarships that recur every year and fit this student. Give an official URL only when you are confident it is correct; otherwise leave url out. Give deadlines as the usual month and write "confirm on site".'
+      : 'Search the web and return 10-15 scholarships whose next deadline is after today (or that recur annually with a known next cycle).',
     'Mix: local (Staten Island / NYC / New York State), national merit and STEM awards, awards tied to the student\'s activities or background, and named merit scholarships at the listed colleges.',
     'Refer to the student as "the student" (no he/she) unless a gender is listed above.',
-    'Only include a scholarship if you found its official page in your search results; use that page\'s URL. Skip anything you cannot verify. Do not invent amounts or deadlines — write "varies" or "see site" when unknown.',
+    offline
+      ? 'Skip anything you are not sure exists. Do not invent amounts or deadlines; write "varies" or "see site" when unknown.'
+      : 'Only include a scholarship if you found its official page in your search results; use that page\'s URL. Skip anything you cannot verify. Do not invent amounts or deadlines — write "varies" or "see site" when unknown.',
     '',
     'Reply with a short sentence, then a JSON array in a ```json fenced block, each item:',
     '{"name": str, "sponsor": str, "amount": str, "deadline": str, "eligibility": str, "url": str, "why": str (one line on why it fits this student)}',
@@ -96,6 +100,16 @@ async function findScholarships(apiKey, student, collegeNames) {
   var text = (data.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
   var items = extractScholarshipJson(text);
   // The prose before the JSON carries Claude's caveats (unconfirmed dates, eligibility to check); shown collapsed.
+  var summary = text.split('```')[0].replace(/\*\*/g, '').trim().slice(0, 2000);
+  return { items: items, summary: summary, note: items.length ? '' : 'No scholarships could be read from the response.' };
+}
+
+/* Hosted on claude.ai: ask Claude on the viewer's own account through the artifact `sample` capability.
+ * It can't browse, so the prompt asks for well-established scholarships and flags dates to confirm. */
+async function findScholarshipsSample(sample, student, collegeNames) {
+  var r = await sample(scholarshipPrompt(student, collegeNames, null, true), { modelTier: 'default' });
+  var text = (r && r.text) || '';
+  var items = extractScholarshipJson(text);
   var summary = text.split('```')[0].replace(/\*\*/g, '').trim().slice(0, 2000);
   return { items: items, summary: summary, note: items.length ? '' : 'No scholarships could be read from the response.' };
 }

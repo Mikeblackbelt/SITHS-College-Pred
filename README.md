@@ -76,6 +76,18 @@ Student entries stay in the browser's local storage. CSV import/export columns:
 `name, gradYear, gpa_9, gpa_10, gpa_11, gpa_12, gpaCum, sat, act, state, borough, firstGen, income, major, courses, ecs, colleges`
 (see `src/csv.js` for the list formats, and `examples/sample_students.csv`).
 
+## Hosting (Netlify)
+
+The live copy is a Netlify site behind one shared password (`netlify/edge-functions/auth.js`, a free edge function;
+the password is the `SITE_PASSWORD` environment variable on the site, and any username works). Netlify serves the
+single-file build; nothing is built there because the data stays out of git. To update it:
+
+```bash
+npm run build && netlify deploy --prod
+```
+
+To change the password: `netlify env:set SITE_PASSWORD <new>`, then deploy again.
+
 ## Course requirements
 
 `src/courses.js` holds the SITHS requirements. Required courses are filled in for any grade with an entry, and count

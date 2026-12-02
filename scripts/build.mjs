@@ -35,3 +35,22 @@ for (const f of ['params.js', 'courses.js', 'model.js', 'csv.js', 'scholarships.
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(root, 'dist/index.html'), html);
 console.log(`Built dist/index.html (${(html.length / 1e6).toFixed(2)} MB): ${colleges.length} colleges, ${niche.length} Niche rows, US News ${usnews ? 'yes' : 'no'}.`);
+
+// Hosted copy for a private claude.ai artifact: page content only (the host adds doctype/head/body),
+// with the college data in a separate data.js beside it. Also gitignored (under dist/).
+{
+  const scripts = ['params.js', 'courses.js', 'model.js', 'csv.js', 'scholarships.js', 'ui.js', 'bridge.js'];
+  let page = rd('src/app.html');
+  const head = page.slice(page.indexOf('<title>'), page.indexOf('</head>'));
+  let body = page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'));
+  body = body.replace('<script src="../data/bundle.js"></script>', '<script src="data.js"></script>');
+  for (const f of scripts) body = body.replace(`<script src="${f}"></script>`, () => `<script>\n${rd('src/' + f)}\n</script>`);
+  fs.mkdirSync(path.join(root, 'dist/host'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'dist/host/index.html'), head.replace(/<link rel="preconnect"[^>]*>\n?/, '') + body);
+  fs.writeFileSync(path.join(root, 'dist/host/data.js'), bundle);
+  console.log('Built dist/host/ (page + data.js) for hosting as a private artifact.');
+}
+
+// Netlify copy: the single-file page, served behind the shared-password edge function.
+fs.mkdirSync(path.join(root, 'dist/netlify'), { recursive: true });
+fs.writeFileSync(path.join(root, 'dist/netlify/index.html'), html);

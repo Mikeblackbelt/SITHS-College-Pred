@@ -27,6 +27,15 @@
   var INCOME = [['', 'Prefer not to say'], [25000, 'Under $30k'], [40000, '$30k–48k'], [60000, '$48k–75k'], [90000, '$75k–110k'], [150000, 'Over $110k']];
   var PART_LABEL = { base: 'SITHS history at this college', gpa: 'Your GPA vs. past SITHS applicants', test: 'Test score', rigor: 'Course rigor', ec: 'Activities, awards & publications', local: 'Residency', firstGen: 'First-generation', legacy: 'Legacy', plan: 'Early Decision / Early Action' };
   var THIS_YEAR = 2026;
+  // Hosted as a claude.ai artifact: no direct API calls or downloads; use the viewer's capabilities instead.
+  var HOSTED = !!(window.claude && typeof window.claude.use === 'function');
+  var hostedSample = null, hostedDownloads = null;
+  if (HOSTED) {
+    $('#themeBtn').classList.add('hidden'); // the claude.ai viewer sets the theme
+    window.claude.use('sample').then(function (x) { hostedSample = x; renderScholBox(); }, function () {});
+    window.claude.use('downloads').then(function (x) { hostedDownloads = x; $('#csvOut').classList.toggle('hidden', !x); }, function () {});
+    $('#csvOut').classList.add('hidden');
+  }
 
   var state = store('sithsStudents') || [];
   var active = 0, compareMode = false;
@@ -44,7 +53,7 @@
   /* ---------- header & roster ---------- */
   $('#dataStatus').textContent = RAW.length ? (RAW.length + ' colleges · ' + (typeof FIT_REPORT !== 'undefined' && FIT_REPORT ? 'calibrated on ' + FIT_REPORT.n.toLocaleString() + ' past SITHS applicants who reported test scores' : 'default model weights')) : '';
   if (!RAW.length) { $('#noData').classList.remove('hidden'); }
-  var theme = store('sithsTheme'); if (theme) document.documentElement.setAttribute('data-theme', theme);
+  var theme = !HOSTED && store('sithsTheme'); if (theme) document.documentElement.setAttribute('data-theme', theme);
   $('#themeBtn').onclick = function () {
     var dark = document.documentElement.getAttribute('data-theme') === 'dark' || (!document.documentElement.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches);
     var t = dark ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', t); store('sithsTheme', t);
@@ -96,6 +105,10 @@
   function isBlank(s) { return !s.colleges.length && !s.gpaCum && !Object.keys(s.gpaByYear).length; }
   $('#csvOut').onclick = function () {
     var csv = studentsToCsv(state, function (u) { return byU[u] ? byU[u].n : u; });
+    if (HOSTED) {
+      if (hostedDownloads) hostedDownloads.save({ filename: 'siths_students.csv', data: csv }).catch(function (e) { if (e && e.code !== 'declined') showNotice('Could not save the file: ' + (e.message || e.code)); });
+      return;
+    }
     var a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     a.download = 'siths_students.csv'; a.click(); URL.revokeObjectURL(a.href);
@@ -387,6 +400,21 @@
           (x.amount ? ' <span class="amt">' + esc(x.amount) + '</span>' : '') + '<br><span class="muted">' + esc([x.sponsor, x.deadline ? 'Deadline: ' + x.deadline : ''].filter(Boolean).join(' · ')) + '</span>' +
           (x.why ? '<br>' + esc(x.why) : '') + (x.eligibility ? '<br><span class="muted">' + esc(x.eligibility) + '</span>' : '') + '</li>';
       }).join('') + '</ul>' : '<p class="empty">' + esc(found.note || 'No results.') + '</p>')) : '';
+    var names = s.colleges.map(function (u) { return byU[u] && byU[u].n; }).filter(Boolean);
+    var run = function (promise) {
+      var id = s.id; scholCache[id] = { loading: true }; renderScholBox();
+      promise.then(function (r) { scholCache[id] = r; }, function (e) { scholCache[id] = { error: sampleError(e) }; })
+        .then(function () { if (cur().id === id) renderScholBox(); });
+    };
+    if (HOSTED) {
+      // On claude.ai the page can't reach the API directly; Claude answers on the viewer's own account instead.
+      box.innerHTML = '<h2>Scholarships</h2>' + (hostedSample ?
+        '<p class="muted" style="margin-top:0">Asks Claude, on your Claude account, using this student\'s profile (no name is sent). It can\'t browse from here, so it lists long-running scholarships; check each official page for this year\'s dates.</p>' +
+        '<div class="bar"><button type="button" class="primary" id="findSchol">Ask Claude for scholarships</button></div>' :
+        '<p class="muted" style="margin-top:0">Scholarship search isn\'t available in this view.</p>') + foundHtml + meritHtml;
+      if (hostedSample) $('#findSchol').onclick = function () { run(findScholarshipsSample(hostedSample, withGeo(s), names)); };
+      return;
+    }
     box.innerHTML = '<h2>Scholarships</h2>' +
       '<p class="muted" style="margin-top:0">Searches the web with Claude using this student\'s profile (no name is sent). Your API key is kept only in this browser.</p>' +
       '<div class="bar"><input id="apiKey" type="password" placeholder="Claude API key" value="' + esc(key) + '" style="flex:1;min-width:12rem" aria-label="Claude API key">' +
@@ -394,11 +422,15 @@
     $('#apiKey').onchange = function (e) { store('sithsClaudeKey', e.target.value.trim()); };
     $('#findSchol').onclick = function () {
       var k = $('#apiKey').value.trim(); store('sithsClaudeKey', k);
-      var id = s.id; scholCache[id] = { loading: true }; renderScholBox();
-      findScholarships(k, withGeo(s), s.colleges.map(function (u) { return byU[u] && byU[u].n; }).filter(Boolean))
-        .then(function (r) { scholCache[id] = r; }, function (e) { scholCache[id] = { error: e.message }; })
-        .then(function () { if (cur().id === id) renderScholBox(); });
+      run(findScholarships(k, withGeo(s), names));
     };
+  }
+  function sampleError(e) {
+    var c = e && e.code;
+    if (c === 'not_granted') return 'Claude wasn\'t allowed for this page. Allow it from the artifact\'s permissions to search.';
+    if (c === 'rate_limited') return 'Too many requests right now. Wait a minute and try again.';
+    if (c === 'cancelled') return 'Search stopped.';
+    return (e && e.message) || String(e);
   }
 
   /* ---------- compare ---------- */

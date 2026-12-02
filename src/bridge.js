@@ -4,6 +4,7 @@
 (function () {
   'use strict';
   if (!/^https?:$/.test(location.protocol) || !window.SITHS || !window.fetch) return;
+  if (window.claude && typeof window.claude.use === 'function') return; // hosted on claude.ai: no local bridge
   var H = { 'X-SITHS-Bridge': '1' };
   var badge = document.getElementById('mcpStatus');
   var LABEL = { listStudents: 'read the student list', getStudent: 'read a student', addStudent: 'added a student', updateStudent: 'updated a student',
