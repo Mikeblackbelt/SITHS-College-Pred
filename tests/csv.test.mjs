@@ -43,6 +43,14 @@ test('export neutralizes formula injection and import restores the text', () => 
   assert.equal(C.parseStudentsCsv(csv).students[0].name, s[0].name);
 });
 
+test('ecs carry a type; old 4-field entries default to activity', () => {
+  const text = [HEAD, 'C,2027,,,,,95,,,NY,,,,,,"Robotics|captain|state|3; ISEF|finalist|international||award; Paper|lead author|national||publication",'].join('\n');
+  const s = C.parseStudentsCsv(text).students[0];
+  assert.deepEqual(s.ecs.map(e => e.type), ['activity', 'award', 'publication']);
+  assert.equal(s.ecs[1].role, 'finalist');
+  assert.deepEqual(C.parseStudentsCsv(C.studentsToCsv([s])).students[0].ecs, s.ecs);
+});
+
 test('missing header', () => {
   assert.ok(C.parseStudentsCsv('a,b\n1,2').errors[0].includes('gradYear'));
 });

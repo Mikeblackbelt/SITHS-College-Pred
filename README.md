@@ -38,7 +38,8 @@ All of it is in `src/model.js` (plain JS, runs unchanged in the browser, Node an
    A test score below the usual range is ignored at test-optional colleges, since the student wouldn't send it.
 4. **Labelled adjustments** (heuristics, not fitted), each scaled by how important the college says the factor is
    and by selectivity: course rigor (APs taken vs. the SITHS caps 0 / 2 (+1 for AP Precalc after Algebra II) / 4 / 4,
-   plus Multivariable Calc, SERP and college courses), activities (level × role × years), residency (only for students
+   plus Multivariable Calc, SERP and college courses), activities, sports, research, work and volunteering
+   (level × role × years), awards (level × placement) and publications (venue × authorship), residency (only for students
    outside NY — NYC residency is already in SITHS history), first-generation, legacy, ED / EA.
 5. **Race and ethnicity are never used for odds** (race-conscious admissions ended with *SFFA v. Harvard*, 2023).
    They're optional and used only to match scholarships.

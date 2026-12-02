@@ -2,7 +2,9 @@
  * Columns:
  *   name, gradYear, gpa_9, gpa_10, gpa_11, gpa_12, gpaCum, sat, act, state, borough, firstGen, income, major,
  *   courses   "10:AP Physics 1; 11:AP Calculus BC"
- *   ecs       "Robotics|founder|national|3; Math Team|leader|state|4"
+ *   ecs       "Robotics|founder|national|3; Math Team|leader|state|4; ISEF|finalist|international||award"
+ *             name|role|level|years|type — type is activity (default), sport, award, publication, research,
+ *             work or volunteer; for awards "role" is the placement, for publications the authorship.
  *   colleges  "Cornell University|ED; Binghamton University|RD"
  */
 var CSV_COLUMNS = ['name', 'gradYear', 'gpa_9', 'gpa_10', 'gpa_11', 'gpa_12', 'gpaCum', 'sat', 'act', 'state', 'borough',
@@ -59,7 +61,9 @@ function parseStudentsCsv(text) {
     });
     (o.ecs || '').split(';').forEach(function (t) {
       var p = t.split('|').map(function (x) { return x.trim(); }); if (!p[0]) return;
-      s.ecs.push({ name: p[0], role: p[1] || 'member', level: p[2] || 'school', years: +p[3] || 1 });
+      var type = (p[4] || 'activity').toLowerCase();
+      s.ecs.push({ type: type, name: p[0], role: p[1] || (type === 'award' ? 'participant' : type === 'publication' ? 'co-author' : 'member'),
+        level: p[2] || 'school', years: +p[3] || 1 });
     });
     (o.colleges || '').split(';').forEach(function (t) {
       var p = t.split('|').map(function (x) { return x.trim(); }); if (p[0]) s.collegeNames.push({ name: p[0], plan: (p[1] || 'RD').toUpperCase() });
@@ -85,7 +89,8 @@ function studentsToCsv(students, nameOf) {
     lines.push([s.name, s.gradYear, g[9], g[10], g[11], g[12], s.gpaCum == null ? '' : s.gpaCum, s.sat || '', s.act || '', s.state || 'NY', s.borough || '',
       s.firstGen ? 'yes' : '', s.income == null ? '' : s.income, s.major || '',
       (s.courses || []).map(function (c) { return c.grade + ':' + c.name; }).join('; '),
-      (s.ecs || []).map(function (e) { return [e.name, e.role, e.level, e.years].join('|'); }).join('; '),
+      (s.ecs || []).filter(function (e) { return e && String(e.name || '').trim(); })
+        .map(function (e) { return [e.name, e.role, e.level, e.years, e.type || 'activity'].join('|'); }).join('; '),
       cols.join('; ')].map(csvCell).join(','));
   });
   return lines.join('\n');

@@ -25,7 +25,7 @@
   }
   var BOROUGHS = { 'Staten Island': [40.5795, -74.1502], 'Brooklyn': [40.6782, -73.9442], 'Manhattan': [40.7831, -73.9712], 'Queens': [40.7282, -73.7949], 'Bronx': [40.8448, -73.8648] };
   var INCOME = [['', 'Prefer not to say'], [25000, 'Under $30k'], [40000, '$30k–48k'], [60000, '$48k–75k'], [90000, '$75k–110k'], [150000, 'Over $110k']];
-  var PART_LABEL = { base: 'SITHS history at this college', gpa: 'Your GPA vs. past SITHS applicants', test: 'Test score', rigor: 'Course rigor', ec: 'Activities', local: 'Residency', firstGen: 'First-generation', legacy: 'Legacy', plan: 'Early Decision / Early Action' };
+  var PART_LABEL = { base: 'SITHS history at this college', gpa: 'Your GPA vs. past SITHS applicants', test: 'Test score', rigor: 'Course rigor', ec: 'Activities, awards & publications', local: 'Residency', firstGen: 'First-generation', legacy: 'Legacy', plan: 'Early Decision / Early Action' };
   var THIS_YEAR = 2026;
 
   var state = store('sithsStudents') || [];
@@ -127,9 +127,10 @@
         '<label>ACT (optional)<input type="number" min="1" max="36" data-k="act" data-num="1" value="' + (s.act || '') + '"></label></div>' +
       '</details>' +
       '<details class="sec"><summary>Courses</summary><div id="courseBox"></div></details>' +
-      '<details class="sec"><summary>Activities &amp; clubs</summary><div id="ecBox"></div>' +
-        '<button type="button" id="addEc">Add activity</button>' +
-        '<p class="muted">Level is the highest place you competed or had reach: school, city/regional, state, national or international.</p></details>' +
+      '<details class="sec"><summary>Activities, awards &amp; publications</summary><div id="ecBox"></div>' +
+        '<div class="bar"><button type="button" data-add="activity">Add activity</button><button type="button" data-add="award">Add award</button>' +
+        '<button type="button" data-add="publication">Add publication</button><button type="button" data-add="research">Add research</button></div>' +
+        '<p class="muted">Level is the highest place you competed or had reach. Change the type on any entry for sports, jobs or volunteering.</p></details>' +
       '<details class="sec"><summary>About you</summary><div class="grid">' +
         '<label>Home state<input data-k="state" maxlength="2" value="' + esc(s.state) + '"></label>' +
         '<label>Borough<select data-k="borough">' + borOpts + '</select></label>' +
@@ -166,7 +167,15 @@
     f.querySelectorAll('[data-gpa]').forEach(function (el) {
       el.addEventListener('input', function () { if (el.value === '') delete s.gpaByYear[el.dataset.gpa]; else s.gpaByYear[el.dataset.gpa] = +el.value; save(); renderResults(); });
     });
-    $('#addEc').onclick = function () { s.ecs.push({ name: '', role: 'member', level: 'school', years: 1 }); save(); renderEcs(); };
+    f.querySelectorAll('[data-add]').forEach(function (b) {
+      b.onclick = function () {
+        var t = b.dataset.add;
+        s.ecs.push({ type: t, name: '', role: EC_TYPES[t].roles[0], level: 'school', years: 1 });
+        save(); renderEcs();
+        var cards = $('#ecBox').querySelectorAll('.ec-card'); var last = cards[cards.length - 1];
+        if (last) $('[data-f=name]', last).focus();
+      };
+    });
     $('#colAdd').onclick = addCollege;
     $('#colPick').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addCollege(); } });
     renderCourses(); renderEcs(); renderCols();
@@ -194,20 +203,45 @@
     });
   }
 
+  var EC_UI = {
+    activity: { name: 'Activity or club', ph: 'e.g. Robotics Team', role: 'Role', level: 'Highest level' },
+    sport: { name: 'Sport', ph: 'e.g. Varsity Track (PSAL)', role: 'Role', level: 'Highest level' },
+    award: { name: 'Award or honor', ph: 'e.g. Regeneron STS Scholar', role: 'Placement', level: 'Level' },
+    publication: { name: 'Title or outlet', ph: 'e.g. Paper in J. of Emerging Investigators', role: 'Authorship', level: 'Where it appeared' },
+    research: { name: 'Lab or project', ph: 'e.g. SERP project at CSI lab', role: 'Role', level: 'Highest level reached' },
+    work: { name: 'Job or internship', ph: 'e.g. Summer intern, Staten Island Hospital', role: 'Role', level: 'Scope' },
+    volunteer: { name: 'Organization', ph: 'e.g. Key Club food drive', role: 'Role', level: 'Scope' },
+  };
+  var LEVEL_LABEL = { school: 'School', regional: 'Regional', state: 'State', national: 'National', international: 'International' };
+  var PUB_LEVEL_LABEL = { school: 'School publication', regional: 'Local / regional outlet', state: 'State-level outlet', national: 'National outlet or peer-reviewed journal', international: 'International journal or conference' };
+  function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
   function renderEcs() {
     var s = cur(), box = $('#ecBox');
-    var opt = function (list, v) { return list.map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + o + '</option>'; }).join(''); };
+    var opts = function (pairs, v) { return pairs.map(function (p) { return '<option value="' + esc(p[0]) + '"' + (p[0] === v ? ' selected' : '') + '>' + esc(p[1]) + '</option>'; }).join(''); };
     box.innerHTML = s.ecs.length ? s.ecs.map(function (e, i) {
-      return '<div class="ec-row" data-i="' + i + '"><input data-f="name" placeholder="Activity" value="' + esc(e.name) + '" aria-label="Activity name">' +
-        '<select data-f="role" aria-label="Role">' + opt(['member', 'officer', 'leader', 'captain', 'president', 'founder'], e.role) + '</select>' +
-        '<select data-f="level" aria-label="Level">' + opt(['school', 'regional', 'state', 'national', 'international'], e.level) + '</select>' +
-        '<input data-f="years" type="number" min="1" max="4" value="' + esc(e.years) + '" aria-label="Years" style="width:3.6rem">' +
-        '<button type="button" class="ghost" data-del="' + i + '" aria-label="Remove activity">Remove</button></div>';
-    }).join('') : '<p class="muted">No activities yet.</p>';
-    box.querySelectorAll('.ec-row').forEach(function (row) {
-      var e = s.ecs[+row.dataset.i];
-      row.querySelectorAll('[data-f]').forEach(function (el) {
-        el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', function () { e[el.dataset.f] = el.dataset.f === 'years' ? +el.value : el.value; save(); renderResults(); });
+      var type = EC_TYPES[e.type] ? e.type : 'activity', T = EC_TYPES[type], U = EC_UI[type];
+      var levels = type === 'publication' ? PUB_LEVEL_LABEL : LEVEL_LABEL;
+      return '<div class="ec-card" data-i="' + i + '">' +
+        '<div class="ec-top"><select data-f="type" aria-label="Type">' + opts(Object.keys(EC_TYPES).map(function (k) { return [k, EC_TYPES[k].label]; }), type) + '</select>' +
+        '<button type="button" class="ghost" data-del="' + i + '" aria-label="Remove ' + esc(e.name || T.label) + '">Remove</button></div>' +
+        '<label>' + U.name + '<input data-f="name" placeholder="' + esc(U.ph) + '" value="' + esc(e.name) + '"></label>' +
+        '<div class="ec-fields">' +
+          '<label>' + U.role + '<select data-f="role">' + opts(T.roles.map(function (r) { return [r, cap1(r)]; }), e.role) + '</select></label>' +
+          '<label>' + U.level + '<select data-f="level">' + opts(Object.keys(levels).map(function (k) { return [k, levels[k]]; }), e.level) + '</select></label>' +
+          (T.oneTime ? '' : '<label>Years<input data-f="years" type="number" min="1" max="4" value="' + esc(e.years || 1) + '"></label>') +
+        '</div></div>';
+    }).join('') : '<p class="muted">Nothing added yet.</p>';
+    box.querySelectorAll('.ec-card').forEach(function (card) {
+      var e = s.ecs[+card.dataset.i];
+      card.querySelectorAll('[data-f]').forEach(function (el) {
+        el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', function () {
+          var f = el.dataset.f;
+          e[f] = f === 'years' ? +el.value : el.value;
+          if (f === 'type') { var roles = EC_TYPES[e.type].roles; if (roles.indexOf(e.role) < 0) e.role = roles[0]; save(); renderEcs(); }
+          else save();
+          renderResults();
+        });
       });
     });
     box.querySelectorAll('[data-del]').forEach(function (b) { b.onclick = function () { s.ecs.splice(+b.dataset.del, 1); save(); renderEcs(); renderResults(); }; });

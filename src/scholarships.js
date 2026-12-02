@@ -26,8 +26,9 @@ function scholarshipPrompt(student, collegeNames, today) {
   if (student.race) lines.push('Race/ethnicity (shared by student for scholarship matching): ' + student.race + '.');
   if (student.gender) lines.push('Gender (shared by student): ' + student.gender + '.');
   if (student.heritage) lines.push('Heritage / languages: ' + student.heritage + '.');
-  var ecs = (student.ecs || []).map(function (e) { return e.name + ' (' + (e.role || 'member') + ', ' + (e.level || 'school') + ' level)'; });
-  if (ecs.length) lines.push('Activities: ' + ecs.join('; ') + '.');
+  var ecs = (student.ecs || []).filter(function (e) { return e && String(e.name || '').trim(); })
+    .map(function (e) { return e.name + ' (' + (e.type || 'activity') + ', ' + (e.role || 'member') + ', ' + (e.level || 'school') + ' level)'; });
+  if (ecs.length) lines.push('Activities, awards, publications and research: ' + ecs.join('; ') + '.');
   if (collegeNames && collegeNames.length) lines.push('Colleges on their list: ' + collegeNames.slice(0, 15).join('; ') + '.');
 
   return [

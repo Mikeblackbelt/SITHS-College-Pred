@@ -69,10 +69,14 @@ details.sec[open] > summary::after { content: "–"; }
 .grade .cap.over { color: var(--warn); font-weight: 600; }
 .courses { display: grid; grid-template-columns: 1fr; gap: .1rem; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; }
 .courses label { font-size: .88rem; }
-.ec-row, .col-row { display: grid; gap: .35rem; align-items: center; margin-bottom: .35rem; }
-.ec-row { grid-template-columns: 1fr 6.5rem 7rem 3.6rem auto; }
+.col-row { display: grid; gap: .35rem; align-items: center; margin-bottom: .35rem; }
+.ec-card { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .7rem; margin: .5rem 0; display: grid; gap: .45rem; }
+.ec-card input[data-f=name] { width: 100%; }
+.ec-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.ec-top select { font-weight: 600; }
+.ec-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: .45rem; }
+.ec-fields input[type=number] { width: 100%; }
 .col-row { grid-template-columns: 1fr 5rem auto; }
-@media (max-width: 520px) { .ec-row { grid-template-columns: 1fr 1fr; } }
 .warnings { background: var(--warnbg); color: var(--warn); border-radius: 8px; padding: .5rem .8rem; margin-bottom: .8rem; font-size: .92rem; }
 
 .summary { display: flex; gap: 1.2rem; flex-wrap: wrap; margin: .2rem 0 1rem; }

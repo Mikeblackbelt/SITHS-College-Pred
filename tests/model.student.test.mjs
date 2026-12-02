@@ -50,6 +50,22 @@ test('precalcBonus: AP Precalc in 10th after Algebra II raises the 10th-grade ca
   assert.equal(M.apCapFor(11, withPre), 4);
 });
 
+test('awards and publications score by level and placement; blank entries ignored', () => {
+  const natWin = M.ecPoints({ type: 'award', name: 'ISEF', role: 'winner', level: 'national' });
+  const schoolHM = M.ecPoints({ type: 'award', name: 'Science fair', role: 'honorable mention', level: 'school' });
+  assert.ok(natWin > 5 * schoolHM);
+  const paper = M.ecPoints({ type: 'publication', name: 'Journal article', role: 'lead author', level: 'national' });
+  const zine = M.ecPoints({ type: 'publication', name: 'School magazine', role: 'co-author', level: 'school' });
+  assert.ok(paper > zine);
+  // one-time items ignore "years"
+  assert.equal(M.ecPoints({ type: 'award', name: 'x', role: 'winner', level: 'state', years: 1 }),
+    M.ecPoints({ type: 'award', name: 'x', role: 'winner', level: 'state', years: 4 }));
+  assert.equal(M.ecScore([{ type: 'activity', name: '  ', role: 'founder', level: 'international', years: 4 }]), 0);
+  // unknown type falls back to activity
+  assert.equal(M.ecPoints({ type: 'weird', name: 'x', role: 'member', level: 'school', years: 4 }),
+    M.ecPoints({ type: 'activity', name: 'x', role: 'member', level: 'school', years: 4 }));
+});
+
 test('noCourses: rigor is unknown (null), not zero', () => {
   assert.equal(M.normalizeStudent({ gradYear: 2027, gpaCum: 95, courses: [] }).rigor, null);
 });

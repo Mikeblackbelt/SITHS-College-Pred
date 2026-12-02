@@ -103,16 +103,36 @@ function normalizeStudent(s) {
   return { gpaHist: gpaHist, rigor: rigor, aps: aps, apCaps: caps, adv: adv, warnings: warnings };
 }
 
+/* Activities, awards, publications, research, etc. One item = { type, name, role, level, years }.
+ * Ongoing types score level × role × years. Awards and publications are one-time: level × placement
+ * (or authorship), weighted like three years of an activity. */
 var EC_LEVEL = { school: 1, regional: 2, city: 2, state: 3, national: 5, international: 6 };
-var EC_ROLE = { member: 1, officer: 1.3, leader: 1.5, captain: 1.5, president: 1.6, founder: 1.7 };
+var EC_ROLE = { member: 1, participant: 1, officer: 1.3, leader: 1.5, captain: 1.5, president: 1.6, founder: 1.7,
+  // research / work
+  assistant: 1, intern: 1.1, 'independent researcher': 1.5,
+  // awards (placement)
+  'honorable mention': 1, semifinalist: 1.1, finalist: 1.3, winner: 1.6,
+  // publications (authorship)
+  'co-author': 1.1, 'lead author': 1.5 };
+var EC_TYPES = {
+  activity: { label: 'Activity / club', roles: ['member', 'officer', 'leader', 'captain', 'president', 'founder'] },
+  sport: { label: 'Sport', roles: ['member', 'captain'] },
+  award: { label: 'Award / honor', roles: ['participant', 'honorable mention', 'semifinalist', 'finalist', 'winner'], oneTime: true },
+  publication: { label: 'Publication', roles: ['co-author', 'lead author'], oneTime: true },
+  research: { label: 'Research', roles: ['assistant', 'independent researcher'] },
+  work: { label: 'Work / internship', roles: ['member', 'intern', 'leader'] },
+  volunteer: { label: 'Volunteering', roles: ['member', 'leader', 'founder'] },
+};
+function ecPoints(e) {
+  var type = EC_TYPES[e.type] ? e.type : 'activity';
+  var lv = EC_LEVEL[String(e.level || 'school').toLowerCase()] || 1;
+  var rl = EC_ROLE[String(e.role || 'member').toLowerCase()] || 1;
+  var yrs = EC_TYPES[type].oneTime ? 3 : clamp(+e.years || 1, 1, 4);
+  return lv * rl * yrs / 4;
+}
 function ecScore(ecs) {
   var total = 0;
-  (ecs || []).forEach(function (e) {
-    var lv = EC_LEVEL[String(e.level || 'school').toLowerCase()] || 1;
-    var rl = EC_ROLE[String(e.role || 'member').toLowerCase()] || 1;
-    var yrs = clamp(+e.years || 1, 1, 4);
-    total += lv * rl * yrs / 4;
-  });
+  (ecs || []).forEach(function (e) { if (e && String(e.name || '').trim()) total += ecPoints(e); });
   return 1 - Math.exp(-total / 6); // 0..1, ~0.5 for a typical involved student
 }
 
@@ -206,7 +226,7 @@ function predict(student, c, params, norm) {
   // (soft factors barely move admits at an 85% school).
   var soft = clamp(sel, 0.2, 1);
   parts.rigor = norm.rigor === null ? 0 : MAX_SHIFT.rigor * importanceOf(c, /rigor/i, 0.6) * (norm.rigor - 0.5) * 2 * soft;
-  var hasEcs = student.ecs && student.ecs.length;
+  var hasEcs = student.ecs && student.ecs.some(function (e) { return e && String(e.name || '').trim(); });
   parts.ec = hasEcs ? MAX_SHIFT.ec * importanceOf(c, /extracurricular/i, 0.3) * (ecScore(student.ecs) - 0.5) * 2 * soft : 0;
 
   // Locality: SITHS history is all NYC residents, so NY in-state status is already in the base rate.
@@ -503,6 +523,6 @@ function suggest(student, colleges, params, filters) {
 if (typeof module !== 'undefined') module.exports = {
   normName: normName, nameVariants: nameVariants, joinRankings: joinRankings, suggest: suggest, netCostFor: netCostFor, quality: quality,
   oldScaleGrade: oldScaleGrade, oldScaleAverage: oldScaleAverage, DEFAULT_PARAMS: DEFAULT_PARAMS, IMPORTANCE: IMPORTANCE,
-  normalizeStudent: normalizeStudent, apCapFor: apCapFor, ecScore: ecScore, satEquivalent: satEquivalent,
+  normalizeStudent: normalizeStudent, apCapFor: apCapFor, ecScore: ecScore, ecPoints: ecPoints, EC_TYPES: EC_TYPES, satEquivalent: satEquivalent,
   collegeStats: collegeStats, predict: predict, fitParams: fitParams, validate: validate, validateAdj: validateAdj, collegeAdj: collegeAdj, milesBetween: milesBetween,
 };
