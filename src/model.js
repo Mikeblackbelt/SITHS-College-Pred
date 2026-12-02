@@ -163,9 +163,11 @@ function predict(student, c, params, norm) {
   var st = collegeStats(c);
   var sel = selectivity(st);
   var parts = {};
-  parts.base = (params.icpt || 0) + (params.scale == null ? 1 : params.scale) * logit(baseRate(st, params.priorN || 10));
-
-  var adj = collegeAdj(c, params);
+  // Fallback rows (inconsistent SITHS counts) start from the plain national rate: the calibration and
+  // per-college adjustment were fitted on SITHS-history starting rates and don't apply.
+  parts.base = st.unreliable ? logit(baseRate(st, params.priorN || 10))
+    : (params.icpt || 0) + (params.scale == null ? 1 : params.scale) * logit(baseRate(st, params.priorN || 10));
+  var adj = st.unreliable ? { a: 0, b: 0, n: 0 } : collegeAdj(c, params);
   parts.base += adj.a;
   parts.gpa = norm.gpaHist !== null ? (params.slope0 + params.slopeSel * sel + adj.b) * (norm.gpaHist - st.center) : 0;
 
@@ -212,15 +214,17 @@ function predict(student, c, params, norm) {
 
 function outcomeOf(res) {
   if (/accepted$/i.test(res)) return 1;     // accepted, waitlistedAccepted
-  if (/denied$/i.test(res)) return 0;       // denied, waitlistedDenied
-  return null;                              // unknown / incomplete
+  if (/denied$|unknown$/i.test(res)) return 0; // denied, waitlistedDenied, and waitlisted with no recorded admit
+  return null;
 }
 
 function pointRows(colleges, priorN) {
   var rows = [];
   colleges.forEach(function (c) {
     if (!c.pts || !c.pts.length) return;
-    var st = collegeStats(c), off = logit(baseRate(st, priorN)), sel = selectivity(st);
+    var st = collegeStats(c);
+    if (st.unreliable) return; // offset would be a national rate, not SITHS history: keep out of the fit
+    var off = logit(baseRate(st, priorN)), sel = selectivity(st);
     c.pts.forEach(function (p) {
       var yv = outcomeOf(p[3]);
       if (yv === null || !(p[0] > 50)) return;

@@ -1,3 +1,3 @@
 /* Written by scripts/fit.mjs from the pooled Naviance points. Only fitted coefficients live here — no student data. */
-var FITTED_PARAMS = {"slope0":0.165,"slopeSel":0.1061,"slopeSat":0.5471,"icpt":1.404,"scale":1.5863,"priorN":10};
-var FIT_REPORT = {"n":7929,"brier":0.093,"auc":0.941,"baseBrier":0.145,"baseAuc":0.921,"calibration":[[0.037,0.059],[0.233,0.221],[0.691,0.653],[0.943,0.965],[0.986,0.985]],"perCollege":{"n":7104,"pooledBrier":0.095,"adjustedBrier":0.091,"pooledAuc":0.939,"adjustedAuc":0.942}};
+var FITTED_PARAMS = {"slope0":0.1403,"slopeSel":0.0932,"slopeSat":0.4812,"icpt":0.858,"scale":1.4669,"priorN":10};
+var FIT_REPORT = {"n":8859,"brier":0.109,"auc":0.923,"baseBrier":0.141,"baseAuc":0.904,"calibration":[[0.033,0.057],[0.18,0.18],[0.528,0.458],[0.871,0.896],[0.965,0.975]],"perCollege":{"n":8076,"pooledBrier":0.11,"adjustedBrier":0.106,"pooledAuc":0.921,"adjustedAuc":0.923}};

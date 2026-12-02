@@ -48,12 +48,12 @@ SITHS-rate-only baseline; results are written to `src/params.js` and shown in th
 
 - 480 colleges with 2+ SITHS applications; 43,373 past applications (classes 2016–2026); 8,890 individual
   test-reporting applicants used to fit the slopes.
-- 5-fold cross-validation by college on 7,929 decided test-reporting applicants: **Brier 0.093** against 0.145 for
-  SITHS's raw admit rate at each college alone. (AUC is 0.94 vs 0.92, but most of that comes from colleges differing in
-  selectivity, so the Brier gain is the more honest number.)
-- Calibration by fifths of predicted probability (predicted → actually admitted): 4% → 6%, 23% → 22%, 69% → 65%,
-  94% → 97%, 99% → 99%.
-- Per-college adjustments, checked on held-out applicants within each college: Brier 0.095 → 0.0915.
+- 5-fold cross-validation by college on 8,859 test-reporting applicants (a waitlist with no recorded outcome counts as
+  not admitted): **Brier 0.109** against 0.141 for SITHS's raw admit rate at each college alone. (AUC is 0.92 vs 0.90,
+  but most of that comes from colleges differing in selectivity, so the Brier gain is the more honest number.)
+- Calibration by fifths of predicted probability (predicted → actually admitted): 3% → 6%, 18% → 18%, 53% → 46%,
+  87% → 90%, 97% → 98%.
+- Per-college adjustments, checked on held-out applicants within each college: Brier 0.110 → 0.106.
 - Caveat: everything is fitted on applicants who reported a test score, who skew stronger than the average applicant,
   and Naviance gives their points without class years.
 - Niche grades for 214 of the 224 colleges with 10+ SITHS applicants; U.S. News ranks for 134.
@@ -85,3 +85,8 @@ for each college on the student's list are shown too, offline.
   slope is fitted on that subset.
 - Rigor, activities and the other adjustments are judgment calls with documented sizes, not learned from data.
 - U.S. News ranks below #100 (national) and #49 (liberal arts) come from one secondary source.
+- Odds for lower GPAs at the most selective colleges run high. At Cornell the model gives a 93–95 student about 5–7%,
+  while about 1 in 107 SITHS test-reporters below 96 was admitted. They stay in the reach bucket either way.
+- The black tick on each bar (Naviance's raw SITHS admit share) runs low, because Naviance counts unreported outcomes
+  as rejections.
+- The scholarship search has not been run end to end yet; it needs a Claude API key pasted into the page.

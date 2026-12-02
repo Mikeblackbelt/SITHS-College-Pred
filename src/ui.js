@@ -259,8 +259,8 @@
     var why = Object.keys(PART_LABEL).filter(function (k) { return k !== 'base' && Math.abs(r.parts[k]) > 1e-6; }).map(function (k) {
       var d = pp(r, k) * 100; return '<tr><td>' + PART_LABEL[k] + '</td><td class="d">' + (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(0) + ' pts</td></tr>';
     }).join('');
-    var base = r.stats.unreliable ? 'Naviance shows more SITHS admits than applications here (common for CUNY, which uses one application for several campuses), so this starts from the college\'s overall admit rate of ' + Math.round(1 / (1 + Math.exp(-r.parts.base)) * 100) + '% and is less certain than other rows.'
-      : r.stats.nApplied ? 'Starting point: ' + Math.round(1 / (1 + Math.exp(-r.parts.base)) * 100) + '% (SITHS history blended with the national rate).' : 'No SITHS history — starting from the national rate.';
+    var base = r.stats.unreliable ? 'Naviance shows more SITHS admits than applications here (common for CUNY, which uses one application for several campuses), so this starts from the college\'s overall admit rate' + (r.stats.nationalRate !== null ? ' of ' + Math.round(r.stats.nationalRate * 100) + '%' : '') + ' and is less certain than other rows.'
+      : r.stats.nApplied ? 'Starting point: ' + Math.round(1 / (1 + Math.exp(-r.parts.base)) * 100) + '% (' + (r.stats.nationalRate !== null ? 'SITHS history blended with the national rate' : 'SITHS history; Naviance has no national rate for this program') + ', adjusted for outcomes Naviance never recorded).' : 'No SITHS history — starting from the national rate.';
     var plan = (s.plans || {})[c.u];
     return '<li><div class="row"><div><div class="name">' + esc(c.n) + '<span class="chip ' + r.bucket + '">' + r.bucket + '</span>' + (plan && plan !== 'RD' ? ' <span class="muted">' + esc(plan) + '</span>' : '') + '</div>' +
       '<div class="meta">' + esc(collegeMeta(c, r)) + '</div></div>' +
@@ -278,7 +278,7 @@
     var gpaLine = norm.gpaHist !== null ? 'GPA on the pre-2025 scale used by past applicants: <strong>' + norm.gpaHist.toFixed(2) + '</strong>. ' + (norm.rigor === null ? 'Add courses to count rigor.' : 'Rigor ' + Math.round(norm.rigor * 100) + '/100 (' + norm.aps + ' of ' + norm.apCaps + ' possible APs, ' + norm.adv + ' advanced/college courses).') : '';
     box.innerHTML = '<h2>' + esc(s.name || 'Student') + '</h2>' + warn + '<p class="muted" style="margin-top:0">' + gpaLine + '</p>' +
       (rows.length ? '<div class="summary">' + ['reach', 'target', 'safety'].map(function (b) { return '<div><div class="k ' + b + '">' + counts[b] + '</div><div class="l">' + { reach: 'Reaches', target: 'Targets', safety: 'Safeties' }[b] + '</div></div>'; }).join('') + '</div>' +
-        '<p class="legend">Bar = estimated chance. The black tick marks the share of past SITHS applicants who were admitted.</p>' +
+        '<p class="legend">Bar = estimated chance. The black tick is the share of past SITHS applicants Naviance shows as admitted — it runs low because unreported outcomes count as rejections there, so bars usually sit to its right.</p>' +
         '<ul class="odds">' + rows.map(function (x) { return oddsRow(x.c, x.r, s); }).join('') + '</ul>'
         : '<p class="empty">Add GPA and a few colleges on the left to see estimates.</p>');
     renderSuggest();

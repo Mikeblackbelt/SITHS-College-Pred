@@ -63,6 +63,10 @@ test('years with more admits than applications are dropped and the college is fl
   const s = M.collegeStats(college('X', 'NY', 49, 0, { y: { 2023: [10, 25, 0], 2024: [10, 4, 0] } }));
   assert.equal(s.nApplied, 10); assert.equal(s.nAccepted, 4);
   assert.equal(s.unreliable, true); assert.equal(s.sithsRate, null);
+  // Fallback row: starts from the plain national rate, no calibration boost.
+  const flagged = college('F', 'NY', 64, 0, { y: { 2023: [10, 25, 0] }, all: { gpaAvg: 95, gpaCount: 10 } });
+  const r = M.predict({ gradYear: 2026, gpaCum: 95, courses: [], ecs: [] }, flagged, { slope0: 0.1, slopeSel: 0, slopeSat: 0, icpt: 1.5, scale: 1.5, priorN: 10 });
+  assert.ok(Math.abs(r.p - 0.64) < 0.01);
   const ok = M.collegeStats(college('Z', 'NY', 49, 0, { y: { 2023: [100, 40, 0], 2024: [100, 120, 0] } }));
   assert.equal(ok.unreliable, false); assert.equal(ok.nApplied, 100);
 });
