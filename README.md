@@ -36,14 +36,18 @@ All of it is in `src/model.js` (plain JS, runs unchanged in the browser, Node an
    test-reporting SITHS applicant pooled across colleges and steeper at more selective schools. Colleges with 15+ decided
    individual applicants get their own small adjustment to the starting rate and GPA slope, shrunk toward the pooled model.
    A test score below the usual range is ignored at test-optional colleges, since the student wouldn't send it.
-4. **Labelled adjustments** (heuristics, not fitted), each scaled by how important the college says the factor is
+   The college's overall admit rate also gets its own fitted weight on top of the SITHS-history blend.
+4. **Application plan, fitted on SITHS applicants.** Compared with RD applicants to the same college, ED / ED2 / REA
+   applicants had about 3.0× the odds of admission and EA applicants about 1.9× (REA has too few SITHS applicants to fit
+   alone, so it shares the ED estimate).
+5. **Labelled adjustments** (heuristics, not fitted), each scaled by how important the college says the factor is
    and by selectivity: course rigor (APs taken vs. the SITHS caps 0 / 2 (+1 for AP Precalc after Algebra II) / 4 / 4,
    plus Multivariable Calc, SERP and college courses), activities, sports, research, work and volunteering
    (level × role × years), awards (level × placement) and publications (venue × authorship), residency (only for students
-   outside NY — NYC residency is already in SITHS history), first-generation, legacy, ED / EA.
-5. **Race and ethnicity are never used for odds** (race-conscious admissions ended with *SFFA v. Harvard*, 2023).
+   outside NY — NYC residency is already in SITHS history), first-generation, legacy.
+6. **Race and ethnicity are never used for odds** (race-conscious admissions ended with *SFFA v. Harvard*, 2023).
    They're optional and used only to match scholarships.
-6. **Buckets:** reach under 25%, target 25–65%, safety over 65%. A college admitting under 15% overall is always a reach.
+7. **Buckets:** reach under 25%, target 25–65%, safety over 65%. A college admitting under 15% overall is always a reach.
 
 `npm run fit` refits the slopes and reports 5-fold cross-validation (folds split by college) against the
 SITHS-rate-only baseline; results are written to `src/params.js` and shown in the page header.
@@ -53,11 +57,14 @@ SITHS-rate-only baseline; results are written to `src/params.js` and shown in th
 - 480 colleges with 2+ SITHS applications; 43,373 past applications (classes 2016–2026); 8,890 individual
   test-reporting applicants used to fit the slopes.
 - 5-fold cross-validation by college on 8,859 test-reporting applicants (a waitlist with no recorded outcome counts as
-  not admitted): **Brier 0.109** against 0.141 for SITHS's raw admit rate at each college alone. (AUC is 0.92 vs 0.90,
-  but most of that comes from colleges differing in selectivity, so the Brier gain is the more honest number.)
-- Calibration by fifths of predicted probability (predicted → actually admitted): 3% → 6%, 18% → 18%, 53% → 46%,
-  87% → 90%, 97% → 98%.
-- Per-college adjustments, checked on held-out applicants within each college: Brier 0.110 → 0.106.
+  not admitted): **Brier 0.105** against 0.141 for SITHS's raw admit rate at each college alone (0.109 before the plan
+  and overall-rate terms were added). AUC is 0.93 vs 0.90, but most of that comes from colleges differing in
+  selectivity, so the Brier gain is the more honest number.
+- Calibration by fifths of predicted probability (predicted → actually admitted): 4% → 5%, 18% → 17%, 51% → 46%,
+  89% → 91%, 98% → 97%.
+- Per-college adjustments, checked on held-out applicants within each college: Brier 0.105 → 0.104.
+- Tried and not kept (no held-out gain): separate GPA slope below the college's average, SAT × selectivity, SAT
+  penalty only at test-required colleges, GPA × SAT, heavier recency weights, isotonic recalibration.
 - Caveat: everything is fitted on applicants who reported a test score, who skew stronger than the average applicant,
   and Naviance gives their points without class years.
 - Niche grades for 214 of the 224 colleges with 10+ SITHS applicants; U.S. News ranks for 134.

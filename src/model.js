@@ -211,8 +211,10 @@ function predict(student, c, params, norm) {
   var parts = {};
   // Fallback rows (inconsistent SITHS counts) start from the plain national rate: the calibration and
   // per-college adjustment were fitted on SITHS-history starting rates and don't apply.
+  var nt = natTerms(st);
   parts.base = st.unreliable ? logit(baseRate(st, params.priorN || 10))
-    : (params.icpt || 0) + (params.scale == null ? 1 : params.scale) * logit(baseRate(st, params.priorN || 10));
+    : (params.icpt || 0) + (params.scale == null ? 1 : params.scale) * logit(baseRate(st, params.priorN || 10)) +
+      (params.natW || 0) * nt.lnat + (params.noNat || 0) * nt.noNat;
   var adj = st.unreliable ? { a: 0, b: 0, n: 0 } : collegeAdj(c, params);
   parts.base += adj.a;
   parts.gpa = norm.gpaHist !== null ? (params.slope0 + params.slopeSel * sel + adj.b) * (norm.gpaHist - st.center) : 0;
@@ -245,7 +247,9 @@ function predict(student, c, params, norm) {
   var legacy = (student.legacy || []).indexOf(c.u) >= 0;
   parts.legacy = legacy ? MAX_SHIFT.legacy * importanceOf(c, /alumni/i, 0.3) * soft : 0;
   var plan = String((student.plans || {})[c.u] || 'RD').toUpperCase();
-  parts.plan = plan === 'ED' || plan === 'ED2' ? MAX_SHIFT.ED * soft : (plan === 'EA' || plan === 'REA' ? MAX_SHIFT.EA * soft : 0);
+  var pg = planGroup(plan);
+  if (params.planED != null) parts.plan = pg === 'early' ? params.planED : (pg === 'ea' ? params.planEA : 0); // fitted on SITHS applicants
+  else parts.plan = pg === 'early' ? MAX_SHIFT.ED * soft : (pg === 'ea' ? MAX_SHIFT.EA * soft : 0);
   // NOTE: race/ethnicity is intentionally never used here (SFFA v. Harvard, 2023).
 
   var z = 0; for (var k in parts) z += parts[k];
@@ -264,6 +268,20 @@ function outcomeOf(res) {
   return null;
 }
 
+/* Application plan groups. ED, ED2 and REA (restrictive early) share one effect: REA alone has too few SITHS
+ * applicants to fit. Rolling / priority / other deadlines are fitted only so they don't bias the RD baseline. */
+function planGroup(plan) {
+  var p = String(plan || 'RD').toUpperCase();
+  if (p === 'ED' || p === 'ED2' || p === 'REA') return 'early';
+  if (p === 'EA' || p === 'EA2') return 'ea';
+  if (p === 'ROLL' || p === 'OTH' || p === 'PRI') return 'other';
+  return 'rd';
+}
+/* The college's overall admit rate gets its own weight on top of the SITHS-history blend. */
+function natTerms(st) {
+  return st.nationalRate !== null ? { lnat: logit(st.nationalRate), noNat: 0 } : { lnat: 0, noNat: 1 };
+}
+
 function pointRows(colleges, priorN) {
   var rows = [];
   colleges.forEach(function (c) {
@@ -271,26 +289,32 @@ function pointRows(colleges, priorN) {
     var st = collegeStats(c);
     if (st.unreliable) return; // offset would be a national rate, not SITHS history: keep out of the fit
     var off = logit(baseRate(st, priorN)), sel = selectivity(st);
+    var nat = natTerms(st);
     c.pts.forEach(function (p) {
       var yv = outcomeOf(p[3]);
       if (yv === null || !(p[0] > 50)) return;
       var sat = p[1] > 0 ? p[1] : (p[2] > 0 ? ACT_TO_SAT[Math.round(p[2])] || 0 : 0);
-      rows.push({ off: off, xg: p[0] - st.center, sel: sel, xs: sat ? (sat - st.satCenter) / 100 : 0, y: yv, c: c.u });
+      var pl = planGroup(p[4]);
+      rows.push({ off: off, xg: p[0] - st.center, sel: sel, xs: sat ? (sat - st.satCenter) / 100 : 0, y: yv, c: c.u,
+        ed: pl === 'early' ? 1 : 0, ea: pl === 'ea' ? 1 : 0, oth: pl === 'other' ? 1 : 0, lnat: nat.lnat, noNat: nat.noNat });
     });
   });
   return rows;
 }
 
-/* Logistic fit of logit p = icpt + scale*off + slope0*xg + slopeSel*xg*sel + slopeSat*xs (Newton, small ridge
- * toward the defaults). icpt/scale recalibrate the SITHS starting rate, which counts unreported outcomes as denials. */
+/* Logistic fit of logit p = icpt + scale*off + slope0*xg + slopeSel*xg*sel + slopeSat*xs
+ *   + planED*early + planEA*ea + planOther*other + natW*logit(national rate) + noNat*[no national rate]
+ * (Newton, small ridge toward the defaults). icpt/scale recalibrate the SITHS starting rate, which counts unreported
+ * outcomes as denials; the plan terms are measured against RD applicants to the same college. */
+function rowX(r) { return [r.xg, r.xg * r.sel, r.xs, 1, r.off, r.ed || 0, r.ea || 0, r.oth || 0, r.lnat || 0, r.noNat || 0]; }
 function fitRows(rows, priorN) {
-  var d0 = [DEFAULT_PARAMS.slope0, DEFAULT_PARAMS.slopeSel, DEFAULT_PARAMS.slopeSat, 0, 1];
-  var w = d0.slice(), lam = 1, K = 5;
+  var d0 = [DEFAULT_PARAMS.slope0, DEFAULT_PARAMS.slopeSel, DEFAULT_PARAMS.slopeSat, 0, 1, 0, 0, 0, 0, 0];
+  var w = d0.slice(), lam = 1, K = d0.length;
   for (var it = 0; it < 60; it++) {
     var g = [], H = [];
     for (var a = 0; a < K; a++) { g[a] = lam * (w[a] - d0[a]); H[a] = []; for (var b = 0; b < K; b++) H[a][b] = a === b ? lam : 0; }
     rows.forEach(function (r) {
-      var x = [r.xg, r.xg * r.sel, r.xs, 1, r.off];
+      var x = rowX(r);
       var z = 0; for (var i = 0; i < K; i++) z += w[i] * x[i];
       var pr = sigmoid(z), s = pr * (1 - pr);
       for (var i2 = 0; i2 < K; i2++) { g[i2] += (pr - r.y) * x[i2]; for (var j = 0; j < K; j++) H[i2][j] += s * x[i2] * x[j]; }
@@ -299,7 +323,8 @@ function fitRows(rows, priorN) {
     for (var k = 0; k < K; k++) { w[k] -= step[k]; size += Math.abs(step[k]); }
     if (size < 1e-7) break;
   }
-  return { slope0: w[0], slopeSel: w[1], slopeSat: w[2], icpt: w[3], scale: w[4], priorN: priorN };
+  return { slope0: w[0], slopeSel: w[1], slopeSat: w[2], icpt: w[3], scale: w[4],
+    planED: w[5], planEA: w[6], planOther: w[7], natW: w[8], noNat: w[9], priorN: priorN };
 }
 
 function solveLinear(A, b) {
@@ -373,7 +398,9 @@ function fitParams(colleges, priorN) {
 
 function rowP(r, w) {
   var ic = w.icpt || 0, sc = w.scale == null ? 1 : w.scale;
-  return sigmoid(ic + sc * r.off + w.slope0 * r.xg + w.slopeSel * r.xg * r.sel + w.slopeSat * r.xs);
+  return sigmoid(ic + sc * r.off + w.slope0 * r.xg + w.slopeSel * r.xg * r.sel + w.slopeSat * r.xs +
+    (w.planED || 0) * (r.ed || 0) + (w.planEA || 0) * (r.ea || 0) + (w.planOther || 0) * (r.oth || 0) +
+    (w.natW || 0) * (r.lnat || 0) + (w.noNat || 0) * (r.noNat || 0));
 }
 
 function auc(ps, ys) {
@@ -526,5 +553,5 @@ if (typeof module !== 'undefined') module.exports = {
   normName: normName, nameVariants: nameVariants, joinRankings: joinRankings, suggest: suggest, netCostFor: netCostFor, quality: quality,
   oldScaleGrade: oldScaleGrade, oldScaleAverage: oldScaleAverage, DEFAULT_PARAMS: DEFAULT_PARAMS, IMPORTANCE: IMPORTANCE,
   normalizeStudent: normalizeStudent, apCapFor: apCapFor, ecScore: ecScore, ecPoints: ecPoints, EC_TYPES: EC_TYPES, satEquivalent: satEquivalent,
-  collegeStats: collegeStats, predict: predict, fitParams: fitParams, validate: validate, validateAdj: validateAdj, collegeAdj: collegeAdj, milesBetween: milesBetween,
+  collegeStats: collegeStats, predict: predict, planGroup: planGroup, fitParams: fitParams, validate: validate, validateAdj: validateAdj, collegeAdj: collegeAdj, milesBetween: milesBetween,
 };

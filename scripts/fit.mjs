@@ -22,5 +22,5 @@ console.log('Per-college adjustment, within-college 5-fold on held-out applicant
 report.perCollege = { n: va.n, pooledBrier: r(va.pooledBrier), adjustedBrier: r(va.adjustedBrier), pooledAuc: r(va.pooledAuc), adjustedAuc: r(va.adjustedAuc) };
 fs.writeFileSync(new URL('../src/params.js', import.meta.url),
   '/* Written by scripts/fit.mjs from the pooled Naviance points. Only fitted coefficients live here — no student data. */\n' +
-  `var FITTED_PARAMS = ${JSON.stringify({ slope0: r(params.slope0, 4), slopeSel: r(params.slopeSel, 4), slopeSat: r(params.slopeSat, 4), icpt: r(params.icpt, 4), scale: r(params.scale, 4), priorN: params.priorN })};\n` +
+  `var FITTED_PARAMS = ${JSON.stringify(Object.fromEntries(Object.entries(params).map(([k, v]) => [k, k === 'priorN' ? v : r(v, 4)])))};\n` +
   `var FIT_REPORT = ${JSON.stringify(report)};\n`);
