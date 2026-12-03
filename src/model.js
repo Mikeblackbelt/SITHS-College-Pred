@@ -549,7 +549,27 @@ function suggest(student, colleges, params, filters) {
   return out;
 }
 
+/* ---------- tier odds ----------
+ * Chance of at least one admit among the colleges on a list in each tier, treating decisions as independent:
+ * 1 - product(1 - p). Real decisions are correlated (the same profile is read everywhere), so this runs high. */
+var IVY_PLUS = ['Harvard University', 'Yale University', 'Princeton University', 'Columbia University', 'University of Pennsylvania',
+  'Brown University', 'Dartmouth College', 'Cornell University', 'Stanford University', 'Massachusetts Institute of Technology'];
+var TIERS = [
+  { key: 't20', label: 'Top 20', test: function (c) { return !!(c.usnews && c.usnews.list === 'national' && c.usnews.rank <= 20); } },
+  { key: 't50', label: 'Top 50', test: function (c) { return !!(c.usnews && c.usnews.list === 'national' && c.usnews.rank <= 50); } },
+  { key: 't100', label: 'Top 100', test: function (c) { return !!(c.usnews && c.usnews.list === 'national' && c.usnews.rank <= 100); } },
+  { key: 'ivyPlus', label: 'Ivy+ (Ivies, Stanford, MIT)', test: function (c) { return IVY_PLUS.indexOf(c.n) >= 0; } },
+];
+function tierChances(results) {
+  return TIERS.map(function (t) {
+    var miss = 1, n = 0;
+    (results || []).forEach(function (x) { if (x && x.c && t.test(x.c)) { miss *= 1 - x.p; n++; } });
+    return { key: t.key, label: t.label, n: n, p: n ? 1 - miss : null };
+  });
+}
+
 if (typeof module !== 'undefined') module.exports = {
+  tierChances: tierChances, TIERS: TIERS, IVY_PLUS: IVY_PLUS,
   normName: normName, nameVariants: nameVariants, joinRankings: joinRankings, suggest: suggest, netCostFor: netCostFor, quality: quality,
   oldScaleGrade: oldScaleGrade, oldScaleAverage: oldScaleAverage, DEFAULT_PARAMS: DEFAULT_PARAMS, IMPORTANCE: IMPORTANCE,
   normalizeStudent: normalizeStudent, apCapFor: apCapFor, ecScore: ecScore, ecPoints: ecPoints, EC_TYPES: EC_TYPES, satEquivalent: satEquivalent,

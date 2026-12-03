@@ -82,3 +82,19 @@ test('ranksJoin: name normalization handles punctuation, "The", reordering, St./
   assert.equal(c[0].niche.grade, 'A+');
   assert.equal(c[0].usnews.rank, 17);
 });
+
+test('tierChances: at least one admit per tier, independent decisions', () => {
+  const c = (n, rank, list = 'national') => ({ n, usnews: rank ? { rank, list } : null });
+  const res = [
+    { c: c('Cornell University', 12), p: 0.2 },
+    { c: c('Stanford University', 4), p: 0.1 },
+    { c: c('Binghamton University', 70), p: 0.9 },
+    { c: c('Williams College', 1, 'liberalArts'), p: 0.3 },
+  ];
+  const t = Object.fromEntries(M.tierChances(res).map((x) => [x.key, x]));
+  assert.equal(t.t20.n, 2);
+  assert.ok(Math.abs(t.t20.p - (1 - 0.8 * 0.9)) < 1e-12);
+  assert.ok(Math.abs(t.t100.p - (1 - 0.8 * 0.9 * 0.1)) < 1e-12);
+  assert.equal(t.ivyPlus.n, 2);
+  assert.equal(M.tierChances([{ c: c('Binghamton University', 70), p: 0.9 }]).find((x) => x.key === 't20').p, null);
+});

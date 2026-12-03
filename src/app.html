@@ -131,6 +131,11 @@ details.sec[open] > summary::after { content: "–"; }
 table.matrix { border-collapse: collapse; width: 100%; font-size: .9rem; }
 table.matrix th, table.matrix td { border-bottom: 1px solid var(--line); padding: .35rem .5rem; text-align: left; }
 table.matrix td.p { font-variant-numeric: tabular-nums; font-weight: 600; }
+table.matrix td.p.off { opacity: .45; font-weight: 400; }
+table.matrix .tier-rows th { padding-top: 1rem; font-family: "Barlow Condensed", Barlow, sans-serif; font-size: 1rem; color: var(--harbor); }
+.tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .8rem; margin: .2rem 0 .4rem; }
+.tiers .tk { font-family: "Barlow Condensed", sans-serif; font-size: 1.8rem; font-weight: 700; line-height: 1; color: var(--harbor); font-variant-numeric: tabular-nums; }
+.tiers .l { font-size: .85rem; color: var(--mist); }
 .scroll { overflow-x: auto; }
 section.block { margin-top: 1rem; }
 .empty { color: var(--mist); padding: 1rem 0; }

@@ -351,6 +351,8 @@
     var gpaLine = norm.gpaHist !== null ? 'GPA on the pre-2025 scale used by past applicants: <strong>' + norm.gpaHist.toFixed(2) + '</strong>. ' + (norm.rigor === null ? 'Add courses to count rigor.' : 'Rigor ' + Math.round(norm.rigor * 100) + '/100 (' + norm.aps + ' of ' + norm.apCaps + ' possible APs, ' + norm.adv + ' advanced/college courses).') : '';
     box.innerHTML = '<h2>' + esc(s.name || 'Student') + '</h2>' + warn + '<p class="muted" style="margin-top:0">' + gpaLine + '</p>' +
       (rows.length ? '<div class="summary">' + ['reach', 'target', 'safety'].map(function (b) { return '<div><div class="k ' + b + '">' + counts[b] + '</div><div class="l">' + { reach: 'Reaches', target: 'Targets', safety: 'Safeties' }[b] + '</div></div>'; }).join('') + '</div>' +
+        '<h3>Chance of at least one admit</h3>' + tierHtml(tierChances(rows.map(function (x) { return { c: x.c, p: x.r.p }; }))) +
+        '<p class="legend">' + esc(TIER_NOTE) + '</p>' +
         '<p class="legend">Bar = estimated chance. The black tick is the share of past SITHS applicants Naviance shows as admitted — it runs low because unreported outcomes count as rejections there, so bars usually sit to its right.</p>' +
         '<ul class="odds">' + rows.map(function (x) { return oddsRow(x.c, x.r, s); }).join('') + '</ul>'
         : '<p class="empty">Add GPA and a few colleges on the left to see estimates.</p>');
@@ -447,19 +449,36 @@
   }
 
   /* ---------- compare ---------- */
+  function pctAtLeast(p) { return p >= 0.995 ? 'over 99%' : p < 0.005 ? 'under 1%' : Math.round(p * 100) + '%'; }
+  function tierHtml(t) {
+    return '<div class="tiers" aria-label="Chance of at least one admit">' + t.map(function (x) {
+      return '<div><div class="tk">' + (x.p === null ? '—' : pctAtLeast(x.p)) + '</div><div class="l">' + esc(x.label) +
+        '<br>' + (x.n ? x.n + ' on list' : 'none on list') + '</div></div>';
+    }).join('') + '</div>';
+  }
+  var TIER_NOTE = 'Chance of at least one admit among the colleges on the list in each group (U.S. News national ranks), treating each decision as independent. Real decisions are linked, so these run high.';
+
   function renderCompare() {
     var all = [];
     state.forEach(function (s) { s.colleges.forEach(function (u) { if (all.indexOf(u) < 0 && byU[u]) all.push(u); }); });
     all.sort(function (a, b) { return byU[a].n.localeCompare(byU[b].n); });
     var preds = state.map(function (s) { var stu = withGeo(s), n = normalizeStudent(stu); return function (u) { return predict(stu, byU[u], PARAMS, n); }; });
-    $('#compare').innerHTML = '<h2>Compare students</h2>' + (all.length ? '<p class="muted">Every college on any student\'s list. Blank = not on that student\'s list.</p><div class="scroll"><table class="matrix"><thead><tr><th>College</th>' +
+    var tiers = state.map(function (s, i) { return tierChances(s.colleges.filter(function (u) { return byU[u]; }).map(function (u) { return { c: byU[u], p: preds[i](u).p }; })); });
+    $('#compare').innerHTML = '<h2>Compare students</h2>' + (all.length ?
+      '<p class="muted">Every college on any student\'s list, with each student\'s estimate. Faded = not on that student\'s list (shown for comparison; uses RD).</p>' +
+      '<div class="scroll"><table class="matrix"><thead><tr><th>College</th>' +
       state.map(function (s) { return '<th>' + esc(s.name) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       all.map(function (u) {
         return '<tr><td>' + esc(byU[u].n) + '</td>' + state.map(function (s, i) {
-          if (s.colleges.indexOf(u) < 0) return '<td></td>';
-          var r = preds[i](u); return '<td class="p">' + Math.round(r.p * 100) + '%<span class="chip ' + r.bucket + '">' + r.bucket + '</span></td>';
+          var r = preds[i](u), on = s.colleges.indexOf(u) >= 0;
+          return '<td class="p' + (on ? '' : ' off') + '"' + (on ? '' : ' title="Not on ' + esc(s.name) + '\'s list"') + '>' + Math.round(r.p * 100) + '%<span class="chip ' + r.bucket + '">' + r.bucket + '</span></td>';
         }).join('') + '</tr>';
-      }).join('') + '</tbody></table></div>' : '<p class="empty">No colleges on any list yet.</p>') +
+      }).join('') + '</tbody><tbody class="tier-rows"><tr><th colspan="' + (state.length + 1) + '">Chance of at least one admit, from each student\'s own list</th></tr>' +
+      TIERS.map(function (t, k) {
+        return '<tr><td>' + esc(t.label) + '</td>' + tiers.map(function (ts) { var x = ts[k];
+          return '<td class="p">' + (x.p === null ? '<span class="muted">none on list</span>' : pctAtLeast(x.p) + ' <span class="muted">of ' + x.n + '</span>') + '</td>'; }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div><p class="legend">' + esc(TIER_NOTE) + '</p>'
+      : '<p class="empty">No colleges on any list yet. Add colleges to a student, or use the suggestions.</p>') +
       '<div class="bar" style="margin-top:1rem"><button type="button" id="delStudent">Remove ' + esc(cur().name) + '</button></div>';
     $('#delStudent').onclick = function () {
       if (state.length === 1) { state[0] = blankStudent('Student 1'); } else { state.splice(active, 1); active = 0; }
@@ -648,7 +667,10 @@
       if (notFound.length) out.notFound = notFound.map(function (n) { return { name: n, didYouMean: API.searchColleges({ query: n.split(/[\s,]+/).filter(function (w) { return w.length > 3; }).slice(0, 2).join(' ') || n, limit: 3 }).map(function (c) { return c.name; }) }; });
       return out;
     },
-    predictions: function (a) { var s = pickStudent(a.student); focusStudent(s); renderAll(); var v = studentView(s); return { student: s.name, gpaOnOldScale: v.gpaOnOldScale, rigor: v.rigor, warnings: v.warnings, colleges: predictRows(s) }; },
+    predictions: function (a) { var s = pickStudent(a.student); focusStudent(s); renderAll(); var v = studentView(s); var stu = withGeo(s), nm = normalizeStudent(stu);
+      var tiers = tierChances(s.colleges.filter(function (u) { return byU[u]; }).map(function (u) { return { c: byU[u], p: predict(stu, byU[u], PARAMS, nm).p }; }))
+        .map(function (x) { return { group: x.label, collegesOnList: x.n, chanceOfAtLeastOne: x.p === null ? null : pctAtLeast(x.p) }; });
+      return { student: s.name, gpaOnOldScale: v.gpaOnOldScale, rigor: v.rigor, warnings: v.warnings, colleges: predictRows(s), atLeastOne: tiers, atLeastOneNote: TIER_NOTE }; },
     suggestColleges: function (a) {
       var s = pickStudent(a.student);
       if (a.filters) applyProfile(s, { filters: a.filters });
