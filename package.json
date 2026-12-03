@@ -6,7 +6,8 @@
     "test": "node --test tests/*.test.mjs",
     "fit": "node scripts/fit.mjs data/colleges.json",
     "build": "node scripts/build.mjs",
-    "mcp": "node mcp/server.mjs"
+    "mcp": "node mcp/server.mjs",
+    "build:gas": "node scripts/build.mjs && node scripts/build-gas.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

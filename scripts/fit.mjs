@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const M = require('../src/model.js');
+import { applyProfileFixes } from './fixes.mjs';
 
 const file = process.argv[2] || 'data/colleges.json';
-const colleges = JSON.parse(fs.readFileSync(file, 'utf8'));
+const colleges = applyProfileFixes(JSON.parse(fs.readFileSync(file, 'utf8')), console.log);
 const params = M.fitParams(colleges);
 const cv = M.validate(colleges, params);
 const r = (x, d = 3) => x == null ? null : +x.toFixed(d);

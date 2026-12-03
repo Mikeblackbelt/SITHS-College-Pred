@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyProfileFixes } from './fixes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rd = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -11,6 +12,7 @@ const readJson = (p, dflt) => { try { return JSON.parse(rd(p)); } catch { return
 
 const colleges = readJson('data/colleges.json', null);
 if (!colleges) { console.error('Missing data/colleges.json — run scripts/prepare.mjs on the Naviance export first.'); process.exit(1); }
+applyProfileFixes(colleges, console.log);
 const niche = readJson('data/niche.json', []);
 // Niche grades looked up page-by-page for colleges the list scrape missed: "<uuid prefix>\t<grade>\t<Niche name>".
 try {

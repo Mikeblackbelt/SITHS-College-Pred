@@ -29,6 +29,8 @@
   var THIS_YEAR = 2026;
   // Hosted as a claude.ai artifact: no direct API calls or downloads; use the viewer's capabilities instead.
   var HOSTED = !!(window.claude && typeof window.claude.use === 'function');
+  // Served by the Google Apps Script web app: the server holds the Claude key and runs the search.
+  var GAS = typeof google !== 'undefined' && !!(google.script && google.script.run);
   var hostedSample = null, hostedDownloads = null;
   if (HOSTED) {
     $('#themeBtn').classList.add('hidden'); // the claude.ai viewer sets the theme
@@ -406,6 +408,17 @@
       promise.then(function (r) { scholCache[id] = r; }, function (e) { scholCache[id] = { error: sampleError(e) }; })
         .then(function () { if (cur().id === id) renderScholBox(); });
     };
+    if (GAS) {
+      box.innerHTML = '<h2>Scholarships</h2><p class="muted" style="margin-top:0">Searches the web with Claude using this student\'s profile (no name is sent). Takes about a minute and a half.</p>' +
+        '<div class="bar"><button type="button" class="primary" id="findSchol">Find scholarships</button></div>' + foundHtml + meritHtml;
+      $('#findSchol').onclick = function () {
+        run(new Promise(function (resolve, reject) {
+          google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) { reject(new Error(e && e.message ? e.message : String(e))); })
+            .findScholarshipsForStudent(JSON.parse(JSON.stringify(withGeo(s))), names);
+        }));
+      };
+      return;
+    }
     if (HOSTED) {
       // On claude.ai the page can't reach the API directly; Claude answers on the viewer's own account instead.
       box.innerHTML = '<h2>Scholarships</h2>' + (hostedSample ?

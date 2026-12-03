@@ -1,0 +1,33 @@
+{
+  "_about": "Naviance attached some colleges' profiles to the wrong federal unit (a music conservatory, a branch campus, a continuing-studies school). These set the verified public numbers and clear fields that came from the wrong school (null = unknown). Sources in each entry. Applied by scripts/fixes.mjs in build and fit.",
+  "Johns Hopkins University": {
+    "why": "Profile was the Peabody Institute (269 students, peabody.jhu.edu).",
+    "set": { "rate": 5.1, "appsRecv": 49112, "ed": true, "to": false, "web": "https://www.jhu.edu/", "enr": null, "size": null },
+    "clear": ["tests", "factors", "net", "majors", "eth", "grant", "pctGrant", "grad4", "grad6", "ret", "sfr", "inState"],
+    "sources": ["https://hub.jhu.edu/2025/03/21/johns-hopkins-class-of-2029-regular-decision", "https://hub.jhu.edu/2024/12/13/johns-hopkins-class-of-2029-early-decision", "https://hub.jhu.edu/2024/08/16/undergrad-admissions-standardized-test-requirement"]
+  },
+  "University of Pittsburgh": {
+    "why": "Profile numbers were a branch campus (4,815 students, SAT 980-1194, 77% admit).",
+    "set": { "rate": 59.4, "appsRecv": 64724, "enr": null, "size": null },
+    "clear": ["tests", "factors", "net", "eth", "grant", "pctGrant", "grad4", "grad6", "ret", "sfr", "inState"],
+    "sources": ["https://www.ir.pitt.edu/sites/default/files/2026-05/2025-2026%20Pittsburgh%20Common%20Data%20Set.pdf"]
+  },
+  "Tulane University": {
+    "why": "Profile was the School of Professional Advancement (556 students, sopa.tulane.edu).",
+    "set": { "rate": 14, "ed": true, "web": "https://tulane.edu/", "appsRecv": null, "enr": null, "size": null },
+    "clear": ["tests", "factors", "net", "eth", "majors", "grant", "pctGrant", "grad4", "grad6", "ret", "sfr", "inState"],
+    "sources": ["https://tulanehullabaloo.com/70038/data/inside-the-class-of-2029-what-data-reveals-about-tulanes-newest-students/"]
+  },
+  "The New School": {
+    "why": "Profile was the College of Performing Arts (522 students, Visual and Performing Arts only).",
+    "set": { "rate": 63.5, "appsRecv": 9828, "web": "https://www.newschool.edu/", "enr": null, "size": null },
+    "clear": ["tests", "factors", "net", "eth", "majors", "grant", "pctGrant", "grad4", "grad6", "ret", "sfr", "inState"],
+    "sources": ["https://datausa.io/profile/university/the-new-school"]
+  },
+  "The University of Arizona": {
+    "why": "Profile was a small sub-unit (349 students, azcast.arizona.edu).",
+    "set": { "rate": 83.5, "appsRecv": 56376, "enr": 45025, "web": "https://www.arizona.edu/", "size": null },
+    "clear": ["tests", "factors", "net", "eth", "grant", "pctGrant", "grad4", "grad6", "ret", "sfr", "inState"],
+    "sources": ["https://enrollmentmanagement.arizona.edu/node/6", "https://www.esslo.org/colleges/university-of-arizona"]
+  }
+}
