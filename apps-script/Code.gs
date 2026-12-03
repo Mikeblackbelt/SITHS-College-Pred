@@ -39,7 +39,8 @@ function apiKey_() {
 function cleanStudent_(s) {
   s = s || {};
   var str = function (v, n) { return v == null ? '' : String(v).slice(0, n || 120); };
-  var num = function (v, lo, hi) { v = +v; return isFinite(v) && v >= lo && v <= hi ? v : null; };
+  // Blank stays unknown: +null and +'' are 0, which would turn "prefer not to say" into "$0 income".
+  var num = function (v, lo, hi) { if (v == null || v === '') return null; v = +v; return isFinite(v) && v >= lo && v <= hi ? v : null; };
   var gpa = {};
   Object.keys(s.gpaByYear || {}).slice(0, 4).forEach(function (k) {
     if (/^\d{4}-\d{2}$/.test(k)) { var v = num(s.gpaByYear[k], 50, 105); if (v !== null) gpa[k] = v; }

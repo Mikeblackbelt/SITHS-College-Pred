@@ -93,6 +93,22 @@ keeps it out of search results. To update it:
 npm run build && netlify deploy --prod
 ```
 
+## Google Apps Script version
+
+`apps-script/Code.gs` serves the same dashboard as a web app and runs the scholarship search on the server with the
+owner's Claude key, so visitors don't need one. Anyone with the link can use it without signing in; to bound spending,
+searches are capped site-wide (15 a day by default, `DAILY_SEARCH_LIMIT` in Script properties) and a repeat search for
+the same profile within 6 hours reuses the saved answer. The key comes from the `CLAUDE_API_KEY` Script property, or
+from `apps-script.local.json` (gitignored) at build time.
+
+```bash
+npm run build:gas                 # dist/gas: page, data split into include files, server code
+cd dist/gas && clasp push --force && clasp redeploy <deploymentId>
+```
+
+First deploy: `clasp create --type webapp --rootDir .` inside `dist/gas` (then copy `apps-script/appsscript.json` back,
+since create overwrites it), `clasp push`, `clasp deploy`, and run `testClaudeKey` once in the editor to authorize.
+
 ## Course requirements
 
 `src/courses.js` holds the SITHS requirements. Required courses are filled in for any grade with an entry, and count
