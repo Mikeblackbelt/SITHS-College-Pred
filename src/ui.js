@@ -41,7 +41,27 @@
 
   var state = store('sithsStudents') || [];
   var active = 0, compareMode = false;
-  if (!state.length) state.push(blankStudent('Student 1'));
+  if (!state.length) state.push(demoStudent());
+
+  // A filled-in, fictional example so a first visit shows real output. Colleges that don't resolve are skipped.
+  function demoStudent() {
+    var s = blankStudent('Demo student (example)'); s.demo = true;
+    s.gradYear = 2027; s.sat = 1500; s.state = 'NY'; s.borough = 'Staten Island'; s.income = ''; s.firstGen = false; s.major = 'Engineering';
+    s.gpaByYear[gradeKey(2027, 9)] = 95.4; s.gpaByYear[gradeKey(2027, 10)] = 96.1; s.gpaByYear[gradeKey(2027, 11)] = 95.0;
+    s.courses = [[9, 'Geometry'], [9, 'Computer Science & Engineering'], [10, 'Russian (regular track)'], [10, 'Algebra II'], [10, 'AP Physics 1'],
+      [11, 'AP Precalculus'], [11, 'AP Chemistry'], [11, 'AP English Language & Composition'], [11, 'Science Engineering Research Program (SERP)'],
+      [12, 'AP Calculus BC'], [12, 'AP Physics C: E&M'], [12, 'AP US Government & Politics'], [12, 'AP English Literature & Composition']]
+      .map(function (x) { var d = courseInfo(x[1]); return d ? { grade: x[0], name: x[1], ap: !!d.ap, adv: !!d.adv } : null; }).filter(Boolean);
+    s.ecs = [{ type: 'activity', name: 'Robotics Team', role: 'captain', level: 'state', years: 3 },
+      { type: 'award', name: 'NYC Science and Engineering Fair', role: 'finalist', level: 'regional', years: 1 },
+      { type: 'research', name: 'SERP project on harbor water quality', role: 'independent researcher', level: 'regional', years: 2 },
+      { type: 'volunteer', name: 'Key Club', role: 'member', level: 'school', years: 2 }];
+    [['Cornell University', 'ED'], ['Massachusetts Institute of Technology', 'EA'], ['New York University', 'RD'], ['Northeastern University', 'EA'],
+      ['Cooper Union for the Advancement of Science and Art', 'RD'], ['Case Western Reserve University', 'RD'],
+      ['Rutgers University - New Brunswick', 'RD'], ['Binghamton University', 'EA'], ['Stony Brook University', 'EA'], ['University at Buffalo', 'EA']]
+      .forEach(function (x) { var c = findCollege(x[0]); if (c && s.colleges.indexOf(c.u) < 0) { s.colleges.push(c.u); s.plans[c.u] = x[1]; } });
+    return s;
+  }
 
   function blankStudent(name) {
     return { id: Math.random().toString(36).slice(2), name: name, gradYear: 2027, gpaByYear: {}, gpaCum: null, sat: null, act: null,
@@ -72,6 +92,7 @@
     $('#tabs').querySelectorAll('.tab').forEach(function (b) { b.onclick = function () { active = +b.dataset.i; setCompare(false); renderAll(); }; });
   }
   $('#addStudent').onclick = function () { state.push(blankStudent('Student ' + (state.length + 1))); active = state.length - 1; save(); setCompare(false); renderAll(); };
+  $('#addDemo').onclick = function () { state.push(demoStudent()); active = state.length - 1; save(); setCompare(false); renderAll(); };
   $('#compareBtn').onclick = function () { setCompare(!compareMode); renderAll(); };
   function setCompare(on) { compareMode = on; $('#compareBtn').setAttribute('aria-pressed', on); $('#studentView').classList.toggle('hidden', on); $('#compareView').classList.toggle('hidden', !on); }
 
@@ -88,7 +109,7 @@
       delete st.collegeNames;
       state.push(st);
     });
-    if (r.students.length > 0 && state.length > r.students.length && isBlank(state[0])) state.shift();
+    if (r.students.length > 0 && state.length > r.students.length && (isBlank(state[0]) || (state.length - r.students.length === 1 && state[0].demo))) state.shift();
     active = Math.max(0, state.length - r.students.length);
     save(); renderAll();
     return { imported: r.students.length, errors: r.errors, unknownColleges: unknown };
@@ -335,10 +356,10 @@
     var base = r.stats.unreliable ? 'Naviance shows more SITHS admits than applications here (common for CUNY, which uses one application for several campuses), so this starts from the college\'s overall admit rate' + (r.stats.nationalRate !== null ? ' of ' + Math.round(r.stats.nationalRate * 100) + '%' : '') + ' and is less certain than other rows.'
       : r.stats.nApplied ? 'Starting point: ' + Math.round(1 / (1 + Math.exp(-r.parts.base)) * 100) + '% (' + (r.stats.nationalRate !== null ? 'SITHS history blended with the national rate' : 'SITHS history; Naviance has no national rate for this program') + ', adjusted for outcomes Naviance never recorded).' : 'No SITHS history — starting from the national rate.';
     var plan = (s.plans || {})[c.u];
-    return '<li><div class="row"><div><div class="name">' + esc(c.n) + '<span class="chip ' + r.bucket + '">' + r.bucket + '</span>' + (plan && plan !== 'RD' ? ' <span class="muted">' + esc(plan) + '</span>' : '') + '</div>' +
-      '<div class="meta">' + esc(collegeMeta(c, r)) + '</div></div>' +
+    return '<li><div class="row"><div><div class="name">' + esc(c.n) + '<span class="chip ' + r.bucket + '">' + r.bucket + '</span>' + (plan && plan !== 'RD' ? ' <span class="plan">' + esc(plan) + '</span>' : '') + '</div>' +
+      '<div class="meta">' + collegeMeta(c, r).split(' · ').map(function (b) { return '<span>' + esc(b) + '</span>'; }).join('') + '</div></div>' +
       '<div class="meter" role="img" aria-label="' + Math.round(r.p * 100) + ' percent estimated chance"><span class="fill ' + r.bucket + '" style="width:' + (r.p * 100).toFixed(1) + '%"></span>' + tick + '</div>' +
-      '<div class="pct">' + Math.round(r.p * 100) + '%</div></div>' +
+      '<div class="pct">' + Math.round(r.p * 100) + '<span class="pc">%</span></div></div>' +
       '<details class="why"><summary>Why this number</summary><p style="margin:.3rem 0">' + base + '</p>' + (why ? '<table>' + why + '</table>' : '') + '</details></li>';
   }
 
@@ -349,15 +370,40 @@
     var counts = { reach: 0, target: 0, safety: 0 }; rows.forEach(function (x) { counts[x.r.bucket]++; });
     var warn = norm.warnings.length ? '<div class="warnings" role="status">' + norm.warnings.map(esc).join('<br>') + '</div>' : '';
     var gpaLine = norm.gpaHist !== null ? 'GPA on the pre-2025 scale used by past applicants: <strong>' + norm.gpaHist.toFixed(2) + '</strong>. ' + (norm.rigor === null ? 'Add courses to count rigor.' : 'Rigor ' + Math.round(norm.rigor * 100) + '/100 (' + norm.aps + ' of ' + norm.apCaps + ' possible APs, ' + norm.adv + ' advanced/college courses).') : '';
-    box.innerHTML = '<h2>' + esc(s.name || 'Student') + '</h2>' + warn + '<p class="muted" style="margin-top:0">' + gpaLine + '</p>' +
-      (rows.length ? '<div class="summary">' + ['reach', 'target', 'safety'].map(function (b) { return '<div><div class="k ' + b + '">' + counts[b] + '</div><div class="l">' + { reach: 'Reaches', target: 'Targets', safety: 'Safeties' }[b] + '</div></div>'; }).join('') + '</div>' +
+    box.innerHTML = '<h2 class="who">' + esc(s.name || 'Student') + '</h2>' + warn + '<p class="muted" style="margin-top:0">' + gpaLine + '</p>' +
+      (rows.length ? '<div class="summary">' + ['reach', 'target', 'safety'].map(function (b) { return '<div class="cnt ' + b + '"><span class="sw" aria-hidden="true"></span><div class="k ' + b + '">' + counts[b] + '</div><div class="l">' + { reach: 'Reaches', target: 'Targets', safety: 'Safeties' }[b] + '</div></div>'; }).join('') + '</div>' +
         '<h3>Chance of at least one admit</h3>' + tierHtml(tierChances(rows.map(function (x) { return { c: x.c, p: x.r.p }; }))) +
         '<p class="legend">' + esc(TIER_NOTE) + '</p>' +
-        '<p class="legend">Bar = estimated chance. The black tick is the share of past SITHS applicants Naviance shows as admitted — it runs low because unreported outcomes count as rejections there, so bars usually sit to its right.</p>' +
+        '<p class="legend">Bar = estimated chance. The tick is the share of past SITHS applicants Naviance shows as admitted — it runs low because unreported outcomes count as rejections there, so bars usually sit to its right.</p>' +
         '<ul class="odds">' + rows.map(function (x) { return oddsRow(x.c, x.r, s); }).join('') + '</ul>'
         : '<p class="empty">Add GPA and a few colleges on the left to see estimates.</p>');
+    renderGuidance(stu, rows);
     renderSuggest();
     renderScholBox();
+  }
+
+  /* ---------- guidance & targets (src/guidance.js) ---------- */
+  function renderGuidance(stu, rows) {
+    var box = $('#guidanceBox'); if (!box || typeof collegeGuidance !== 'function') return;
+    var items = collegeGuidance(stu, rows, PARAMS);
+    var t = improvementTargets(stu, rows, PARAMS);
+    var icon = { warn: '!', info: 'i', good: '✓' };
+    var html = '<h2>College guidance</h2><ul class="guide">' + items.map(function (g) {
+      return '<li class="g-' + esc(g.level) + '"><span class="gi" aria-hidden="true">' + (icon[g.level] || 'i') + '</span><span>' + esc(g.text) + '</span></li>';
+    }).join('') + '</ul>';
+    if (t.senior) {
+      html += '<p class="muted">Senior year: your grades through 11th are what colleges weigh most now. Focus on finishing applications well and keeping senior grades steady.</p>';
+    } else if (t.grade >= 9) {
+      var gr = function (a) { return a.map(function (g) { return g + 'th'; }).join(' and '); };
+      html += '<h3>Targets to improve before you apply</h3>';
+      if (t.gpa.length) html += '<table class="targets"><thead><tr><th scope="col">College</th><th scope="col">Now</th><th scope="col">Average needed (' + esc(gr(t.gpa[0].grades)) + ')</th></tr></thead><tbody>' +
+        t.gpa.map(function (x) { return '<tr><th scope="row">' + esc(x.college) + '</th><td>' + Math.round(x.now * 100) + '%</td><td>' + (x.average === null ? 'Not enough from grades alone' : esc(x.average.toFixed(1)) + ' to make it ' + esc(x.label) + ' (' + Math.round(x.goal * 100) + '%)') + '</td></tr>'; }).join('') + '</tbody></table>';
+      if (t.sat.length) html += '<p><strong>SAT:</strong> ' + t.sat.map(function (x) { return esc(x.college) + ' ' + x.sat; }).join('; ') + (t.sat.length === 1 ? ' would move it' : ' would move each') + ' up a bucket (other things equal).</p>';
+      if (t.rigor.length) html += '<p><strong>Course rigor:</strong> ' + t.rigor.map(function (r) { return r.open + ' more AP' + (r.open === 1 ? '' : 's') + ' allowed in ' + r.grade + 'th (cap ' + r.cap + ')'; }).join('; ') + '.</p>';
+      if (t.activities.length) html += '<ul class="guide">' + t.activities.map(function (a) { return '<li class="g-info"><span class="gi" aria-hidden="true">i</span><span>' + esc(a) + '</span></li>'; }).join('') + '</ul>';
+      html += '<p class="legend">Averages are on the current grading scale for the grades you have left before applying, holding everything else the same. Estimates, not promises.</p>';
+    }
+    box.innerHTML = html;
   }
 
   function renderSuggest() {
@@ -366,8 +412,8 @@
     var sug = suggest(withGeo(s), colleges.filter(function (c) { return collegeStats(c).nApplied >= 3 && s.colleges.indexOf(c.u) < 0; }), PARAMS,
       { states: states, maxNetCost: f.maxNetCost === '' ? null : +f.maxNetCost, maxMiles: f.maxMiles === '' ? null : +f.maxMiles, majorArea: f.majorArea || null, limit: 8 });
     var col = function (b, title) {
-      return '<div><h3>' + title + '</h3>' + (sug[b].length ? '<ul class="sug">' + sug[b].map(function (x) {
-        return '<li><span><strong>' + esc(x.c.n) + '</strong><br><span class="muted">' + Math.round(x.r.p * 100) + '% · ' + esc([x.c.p.city, x.c.p.st].filter(Boolean).join(', ')) +
+      return '<div class="sugcol"><h3 class="tier-h ' + b + '"><span class="sw" aria-hidden="true"></span>' + title + '</h3>' + (sug[b].length ? '<ul class="sug">' + sug[b].map(function (x) {
+        return '<li><span><strong>' + esc(x.c.n) + '</strong><span class="muted sub">' + Math.round(x.r.p * 100) + '% · ' + esc([x.c.p.city, x.c.p.st].filter(Boolean).join(', ')) +
           (x.cost ? ' · ~$' + Math.round(x.cost / 1000) + 'k/yr' : '') + '</span></span><button type="button" class="add" data-n="' + esc(x.c.n) + '">Add</button></li>';
       }).join('') + '</ul>' : '<p class="empty">Nothing matches these filters.</p>') + '</div>';
     };
@@ -431,13 +477,14 @@
       return;
     }
     box.innerHTML = '<h2>Scholarships</h2>' +
-      '<p class="muted" style="margin-top:0">Searches the web with Claude using this student\'s profile (no name is sent). Your API key is kept only in this browser.</p>' +
-      '<div class="bar"><input id="apiKey" type="password" placeholder="Claude API key" value="' + esc(key) + '" style="flex:1;min-width:12rem" aria-label="Claude API key">' +
-      '<button type="button" class="primary" id="findSchol">Find scholarships</button></div>' + foundHtml + meritHtml;
+      '<p class="muted" style="margin-top:0">Searches the web with Claude using this student\'s profile (no name is sent). Takes about a minute and a half.</p>' +
+      '<div class="bar"><button type="button" class="primary" id="findSchol">Find scholarships</button></div>' +
+      '<details class="ownkey"><summary>Use my own Claude API key instead</summary><div class="bar"><input id="apiKey" type="password" placeholder="Claude API key (optional)" value="' + esc(key) + '" style="flex:1;min-width:12rem" aria-label="Your own Claude API key"></div>' +
+      '<p class="muted">Only needed if the shared daily limit is used up. It stays in this browser.</p></details>' + foundHtml + meritHtml;
     $('#apiKey').onchange = function (e) { store('sithsClaudeKey', e.target.value.trim()); };
     $('#findSchol').onclick = function () {
       var k = $('#apiKey').value.trim(); store('sithsClaudeKey', k);
-      run(findScholarships(k, withGeo(s), names));
+      run(k ? findScholarships(k, withGeo(s), names) : findScholarshipsViaServer(JSON.parse(JSON.stringify(withGeo(s))), names));
     };
   }
   function sampleError(e) {
@@ -466,16 +513,16 @@
     var tiers = state.map(function (s, i) { return tierChances(s.colleges.filter(function (u) { return byU[u]; }).map(function (u) { return { c: byU[u], p: preds[i](u).p }; })); });
     $('#compare').innerHTML = '<h2>Compare students</h2>' + (all.length ?
       '<p class="muted">Every college on any student\'s list, with each student\'s estimate. Faded = not on that student\'s list (shown for comparison; uses RD).</p>' +
-      '<div class="scroll"><table class="matrix"><thead><tr><th>College</th>' +
+      '<div class="scroll"><table class="matrix"><thead><tr><th class="cn">College</th>' +
       state.map(function (s) { return '<th>' + esc(s.name) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       all.map(function (u) {
-        return '<tr><td>' + esc(byU[u].n) + '</td>' + state.map(function (s, i) {
+        return '<tr><th scope="row" class="cn">' + esc(byU[u].n) + '</th>' + state.map(function (s, i) {
           var r = preds[i](u), on = s.colleges.indexOf(u) >= 0;
           return '<td class="p' + (on ? '' : ' off') + '"' + (on ? '' : ' title="Not on ' + esc(s.name) + '\'s list"') + '>' + Math.round(r.p * 100) + '%<span class="chip ' + r.bucket + '">' + r.bucket + '</span></td>';
         }).join('') + '</tr>';
       }).join('') + '</tbody><tbody class="tier-rows"><tr><th colspan="' + (state.length + 1) + '">Chance of at least one admit, from each student\'s own list</th></tr>' +
       TIERS.map(function (t, k) {
-        return '<tr><td>' + esc(t.label) + '</td>' + tiers.map(function (ts) { var x = ts[k];
+        return '<tr><th scope="row" class="cn">' + esc(t.label) + '</th>' + tiers.map(function (ts) { var x = ts[k];
           return '<td class="p">' + (x.p === null ? '<span class="muted">none on list</span>' : pctAtLeast(x.p) + ' <span class="muted">of ' + x.n + '</span>') + '</td>'; }).join('') + '</tr>';
       }).join('') + '</tbody></table></div><p class="legend">' + esc(TIER_NOTE) + '</p>'
       : '<p class="empty">No colleges on any list yet. Add colleges to a student, or use the suggestions.</p>') +
@@ -595,7 +642,7 @@
     addStudent: function (a) {
       var s = blankStudent(a.name || ('Student ' + (state.length + 1)));
       applyProfile(s, a);
-      if (state.length === 1 && isBlank(state[0]) && !state[0].courses.length && !state[0].ecs.length) state[0] = s; else state.push(s);
+      if (state.length === 1 && (state[0].demo || (isBlank(state[0]) && !state[0].courses.length && !state[0].ecs.length))) state[0] = s; else state.push(s);
       done(s); return studentView(s);
     },
     updateStudent: function (a) { var s = pickStudent(a.student); applyProfile(s, a); done(s); return studentView(s); },

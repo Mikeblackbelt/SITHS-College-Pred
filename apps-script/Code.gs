@@ -8,10 +8,10 @@
  *
  * Settings (Project Settings > Script properties; these override the build-time defaults):
  *   CLAUDE_API_KEY      the Claude API key (Secrets.gs from the local build is the fallback)
- *   DAILY_SEARCH_LIMIT  scholarship searches allowed per day for the whole app (default 15)
+ *   DAILY_SEARCH_LIMIT  scholarship searches allowed per day for the whole app (default 30)
  */
 
-var DEFAULT_DAILY_LIMIT = 15;
+var DEFAULT_DAILY_LIMIT = 30;
 var CACHE_HOURS = 6;
 
 function doGet() {
@@ -19,6 +19,21 @@ function doGet() {
     .setTitle('SITHS College Odds')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+/* JSON endpoint so the Netlify / local copies of the dashboard can use the server's key too:
+ *   fetch(EXEC_URL, {method: 'POST', body: JSON.stringify({action: 'scholarships', student, collegeNames})})
+ * (a plain text body avoids a CORS preflight). Same input cleaning, cache and daily cap as the page. */
+function doPost(e) {
+  var out;
+  try {
+    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    if (req.action !== 'scholarships') throw new Error('Unknown action.');
+    out = { ok: true, result: findScholarshipsForStudent(req.student, req.collegeNames) };
+  } catch (err) {
+    out = { ok: false, error: err && err.message ? err.message : String(err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
 /** Template helper: <?!= include('data_0') ?> */

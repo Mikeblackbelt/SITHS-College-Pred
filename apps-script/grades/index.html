@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<title>SITHS Classroom Grades</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --fg:#1d232b; --muted:#5b6573; --line:#dde1e6; --accent:#1f5fbf; --accent-fg:#fff; --warn:#8a5a00; --err:#a32020; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12161c; --card:#1d232b; --fg:#e8ebef; --muted:#a4adba; --line:#3a4350; --accent:#4b8ef0; --accent-fg:#0b1220; --warn:#f0c060; --err:#ff8a8a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .warn { color: var(--warn); font-size: 13px; }
+  .err { color: var(--err); }
+  .overall { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .overall .big { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  a.btn { display: inline-block; padding: 9px 14px; border-radius: 9px; background: var(--accent); color: var(--accent-fg); text-decoration: none; font-weight: 600; }
+  a.btn.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  a.btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+  a.btn:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=checkbox] { width: 18px; height: 18px; margin: 2px 0 0; }
+  button.link { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Your Google Classroom grades</h1>
+  <p class="sub">For SITHS College Odds. Read with your own Google sign-in; nothing is saved on any server.</p>
+
+  <div id="status" class="card" role="status" aria-live="polite">Reading your classes&hellip;</div>
+
+  <section id="result" hidden>
+    <div class="card">
+      <div class="overall">
+        <span class="big" id="overall">&ndash;</span>
+        <span>average of the <span id="nUsed">0</span> ticked classes, <strong>so far this year</strong> (<span id="year"></span>)</span>
+      </div>
+      <p class="muted">Computed from assignments your teachers have returned with a grade, using each class's Classroom grading
+        settings when they're visible. It is not your report-card grade, and it changes as more work is graded.
+        Untick classes that shouldn't count (homeroom, lunch, clubs).</p>
+    </div>
+
+    <div class="card">
+      <table>
+        <caption class="sr">Classes and current averages</caption>
+        <thead><tr><th scope="col"><span class="sr">Include</span></th><th scope="col">Class</th><th scope="col" class="num">Average</th><th scope="col" class="num">Graded</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <strong>Send the average to SITHS College Odds</strong>
+      <p class="muted">The numbers go in the part of the link after "#", which your browser never sends to any server.
+        The dashboard will ask which student and grade they're for before saving anything.</p>
+      <div class="btns">
+        <a id="openGas" class="btn" target="_blank" rel="noopener noreferrer" href="#">Open in SITHS College Odds (Apps Script)</a>
+        <a id="openNetlify" class="btn secondary" target="_blank" rel="noopener noreferrer" href="#">Open in SITHS College Odds (Netlify)</a>
+      </div>
+      <p id="sendNote" class="muted"></p>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var DASH = {
+    gas: 'https://script.google.com/macros/s/AKfycbxKfDe3rqQb79tee41MZX_184nLgMYL-LFE4LF-TgyDshQjh8UAMyPWb601Q9kz4GG1/exec',
+    netlify: 'https://siths-college-odds.netlify.app/'
+  };
+  var SKIP = /\b(homeroom|home room|lunch|advisory|guidance|office hours?|study hall|club)\b/i;
+  var MAX_COURSES = 20, MAX_NAME = 80;
+  var courses = [], ticked = {};
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+  function schoolYear(d) { var y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return y + '-' + String(y + 1).slice(2); }
+  function cleanName(s) { return String(s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME).trim(); }
+  function b64url(str) {
+    var bytes = new TextEncoder().encode(str), bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  var METHOD = {
+    WEIGHTED_CATEGORIES: 'weighted by category',
+    TOTAL_POINTS: 'total points',
+    TOTAL_POINTS_ASSUMED: 'total points (grading settings not visible, assumed)',
+    TOTAL_POINTS_FALLBACK: 'total points (no graded work has a category)'
+  };
+
+  function used() { return courses.filter(function (c) { return ticked[c.id] && typeof c.average === 'number'; }); }
+
+  function update() {
+    var u = used(), year = schoolYear(new Date());
+    $('year').textContent = year;
+    $('nUsed').textContent = String(u.length);
+    var avg = null;
+    if (u.length) { var s = 0; u.forEach(function (c) { s += c.average; }); avg = Math.round(s / u.length * 10) / 10; }
+    $('overall').textContent = avg === null ? '–' : avg.toFixed(1);
+    var links = [$('openGas'), $('openNetlify')];
+    if (avg === null || avg > 110) {
+      links.forEach(function (a) { a.setAttribute('aria-disabled', 'true'); a.setAttribute('tabindex', '-1'); a.href = '#'; });
+      $('sendNote').textContent = avg === null ? 'Tick at least one class with a grade.' : 'That average is out of range.';
+      return;
+    }
+    var payload = { v: 1, year: year, average: avg,
+      courses: u.slice(0, MAX_COURSES).map(function (c) { return { name: cleanName(c.name), avg: Math.round(Math.min(110, c.average) * 10) / 10 }; }) };
+    var frag = '#classroom=' + b64url(JSON.stringify(payload));
+    $('openGas').href = DASH.gas + frag;
+    $('openNetlify').href = DASH.netlify + frag;
+    links.forEach(function (a) { a.removeAttribute('aria-disabled'); a.removeAttribute('tabindex'); });
+    $('sendNote').textContent = u.length > MAX_COURSES ? 'Only the first ' + MAX_COURSES + ' class names are listed in the link; the average uses all ticked classes.' : '';
+  }
+
+  function render(res) {
+    courses = (res && res.courses) || [];
+    var tbody = $('rows');
+    tbody.textContent = '';
+    if (!courses.length) {
+      $('status').textContent = 'No active Google Classroom classes were found for this account. If you have several Google accounts, make sure you signed in with your school one.';
+      return;
+    }
+    courses.forEach(function (c) {
+      var has = typeof c.average === 'number';
+      ticked[c.id] = has && !SKIP.test(c.name + ' ' + (c.section || ''));
+      var tr = el('tr');
+      var cbCell = el('td'), cb = el('input');
+      cb.type = 'checkbox'; cb.checked = ticked[c.id]; cb.disabled = !has; cb.id = 'c_' + c.id;
+      cb.addEventListener('change', function () { ticked[c.id] = cb.checked; update(); });
+      cbCell.appendChild(cb);
+      var nameCell = el('td'), label = el('label', c.name);
+      label.htmlFor = cb.id;
+      nameCell.appendChild(label);
+      if (c.section) nameCell.appendChild(el('div', c.section, 'muted'));
+      if (c.error) nameCell.appendChild(el('div', c.error, 'err'));
+      else if (has) nameCell.appendChild(el('div', 'Method: ' + (METHOD[c.method] || 'total points'), 'muted'));
+      if (c.hidden) nameCell.appendChild(el('div', 'Your teacher hides the overall grade in Classroom. This is only the arithmetic of your returned grades, not an official grade.', 'warn'));
+      if (c.note) nameCell.appendChild(el('div', c.note, 'muted'));
+      var avgCell = el('td', has ? c.average.toFixed(1) : 'no grades yet', 'num' + (has ? '' : ' muted'));
+      var nCell = el('td', String(c.graded || 0), 'num');
+      tr.appendChild(cbCell); tr.appendChild(nameCell); tr.appendChild(avgCell); tr.appendChild(nCell);
+      tbody.appendChild(tr);
+    });
+    $('status').hidden = true;
+    if (res.partial) { $('status').hidden = false; $('status').textContent = 'Some classes could not be read in time; reload the page to try again.'; }
+    $('result').hidden = false;
+    update();
+  }
+
+  function fail(err) {
+    var m = err && err.message ? String(err.message) : '';
+    var s = $('status');
+    s.textContent = '';
+    s.appendChild(el('p', 'Could not read your Google Classroom grades.', 'err'));
+    s.appendChild(el('p', /permission|authoriz|access|disabled|not enabled/i.test(m)
+      ? 'Your Google account may not allow this app (school accounts sometimes block apps that are not approved by the school). Ask your school\'s Google admin, or enter your average in the dashboard by hand.'
+      : 'Reload the page to try again, or enter your average in the dashboard by hand.', 'muted'));
+    var again = el('button', 'Try again', 'link');
+    again.type = 'button';
+    again.addEventListener('click', load);
+    s.appendChild(again);
+  }
+
+  function load() {
+    $('status').hidden = false;
+    $('status').textContent = 'Reading your classes…';
+    google.script.run.withSuccessHandler(render).withFailureHandler(fail).getGrades();
+  }
+  load();
+})();
+</script>
+</body>
+</html>

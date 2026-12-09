@@ -30,10 +30,14 @@ flush();
 // Page: src/app.html with every script inlined and the data pulled in through template includes.
 let html = rd('src/app.html');
 html = html.replace('<script src="../data/bundle.js"></script>', () => includes.map((f) => `<?!= include('${f}') ?>`).join('\n'));
-for (const f of ['params.js', 'courses.js', 'model.js', 'csv.js', 'scholarships.js', 'ui.js', 'bridge.js']) {
+// A script with no <script src> tag in src/app.html (classroom-import.js, for now) is added after the others.
+for (const f of ['params.js', 'courses.js', 'model.js', 'csv.js', 'scholarships.js', 'guidance.js', 'ui.js', 'bridge.js', 'classroom-import.js', 'handoff.js']) {
   const src = rd('src/' + f);
   if (src.includes('<?')) throw new Error(`${f} contains "<?", which Apps Script templates would treat as code`);
-  html = html.replace(`<script src="${f}"></script>`, () => `<script>\n${src}\n</script>`);
+  const tag = `<script src="${f}"></script>`, code = `<script>\n${src}\n</script>`;
+  if (html.includes(tag)) { html = html.replace(tag, () => code); continue; }
+  const i = html.lastIndexOf('</body>');
+  html = i >= 0 ? html.slice(0, i) + code + '\n' + html.slice(i) : html + code + '\n';
 }
 write('index.html', html);
 

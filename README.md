@@ -109,6 +109,39 @@ cd dist/gas && clasp push --force && clasp redeploy <deploymentId>
 First deploy: `clasp create --type webapp --rootDir .` inside `dist/gas` (then copy `apps-script/appsscript.json` back,
 since create overwrites it), `clasp push`, `clasp deploy`, and run `testClaudeKey` once in the editor to authorize.
 
+## Google Classroom grades
+
+A second, separate Apps Script web app, "SITHS Classroom Grades" (`apps-script/grades/`), lets a student pull their
+current yearly average from Google Classroom instead of typing it. It runs as the student who opens it (they sign in with
+Google), never as the owner, and asks for two read-only scopes only:
+
+- `classroom.courses.readonly`: their active classes and each class's grading settings
+- `classroom.coursework.me.readonly`: published assignments and their own returned grades
+
+For each active class it averages the returned grades the way the class is set up in Classroom: total points (points
+earned / points possible), or weighted by category (each category's points average times its weight; categories with
+nothing graded yet are left out and the other weights scaled up). Ungraded assignments, work without a grade and
+excused work are skipped. Classes whose teacher hides the overall grade are flagged. The math is in
+`apps-script/grades/grades-math.js` with its assumptions written at the top. The page shows each class, an average of the
+ticked classes (untick homeroom, lunch and the like), and that it is "so far this year" from returned assignments only.
+
+The grades go straight to the student's browser; nothing is stored or logged on the server. The "Open in SITHS College
+Odds" buttons pass the average in the URL fragment (`#classroom=...`, after the `#`), which browsers never send to any
+server. `src/classroom-import.js` on the dashboard reads it, checks it, and asks which student and grade it belongs to
+before saving. Matching SITHS courses can be added too if the student ticks them.
+
+```bash
+npm run build:gas-grades          # dist/gas-grades: Code.js, GradesMath.js, index.html, appsscript.json
+cd dist/gas-grades && clasp push --force && clasp redeploy <deploymentId>
+```
+
+First deploy: `clasp create --type webapp --title "SITHS Classroom Grades" --rootDir .` inside `dist/gas-grades`, then
+`npm run build:gas-grades` again (create overwrites `appsscript.json`), `clasp push --force`, `clasp deploy`.
+
+School Google Workspace accounts (NYC DOE accounts included) may block apps the school hasn't approved, especially
+unverified ones that ask for Classroom access. If students see "access blocked" or a similar error, the school's Google
+admin would have to allow the app. Students can always type their average into the dashboard by hand.
+
 ## Course requirements
 
 `src/courses.js` holds the SITHS requirements. Required courses are filled in for any grade with an entry, and count

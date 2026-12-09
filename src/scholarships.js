@@ -104,6 +104,17 @@ async function findScholarships(apiKey, student, collegeNames) {
   return { items: items, summary: summary, note: items.length ? '' : 'No scholarships could be read from the response.' };
 }
 
+/* Default for the Netlify / local copies: the Apps Script web app runs the search with the owner's key, so students
+ * never need one (the key never reaches the browser). Plain-text POST avoids a CORS preflight. */
+var SCHOLARSHIP_SERVER = 'https://script.google.com/macros/s/AKfycbxKfDe3rqQb79tee41MZX_184nLgMYL-LFE4LF-TgyDshQjh8UAMyPWb601Q9kz4GG1/exec';
+async function findScholarshipsViaServer(student, collegeNames) {
+  var res = await fetch(SCHOLARSHIP_SERVER, { method: 'POST', body: JSON.stringify({ action: 'scholarships', student: student, collegeNames: collegeNames }) });
+  var data = await res.json().catch(function () { return null; });
+  if (!data) throw new Error('The scholarship server did not answer. Try again in a minute.');
+  if (!data.ok) throw new Error(data.error || 'The scholarship search failed.');
+  return data.result;
+}
+
 /* Hosted on claude.ai: ask Claude on the viewer's own account through the artifact `sample` capability.
  * It can't browse, so the prompt asks for well-established scholarships and flags dates to confirm. */
 async function findScholarshipsSample(sample, student, collegeNames) {
