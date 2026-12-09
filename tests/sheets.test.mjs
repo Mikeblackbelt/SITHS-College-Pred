@@ -42,7 +42,7 @@ const today = new Date(2026, 11, 9);
 test('Code.gs adds only sh-prefixed helpers and leaves every model global alone', () => {
   for (const [k, v] of Object.entries(before)) assert.equal(G[k], v, `global ${k} was replaced`);
   const added = Object.keys(G).filter((k) => !(k in before));
-  const allowed = /^(sh|SH_)|^(onOpen|setUpSheets|calculateOdds|writeGuidance|menuFindScholarships|findScholarshipsForRow|openDashboards|SITHS_CHANCE)$/;
+  const allowed = /^(sh|SH_)|^(onOpen|setUpSheets|calculateOdds|writeGuidance|menuFindScholarships|menuCheckScholarships|runScholarshipJobs|checkScholarshipJob|openDashboards|SITHS_CHANCE)$/;
   for (const k of added) assert.match(k, allowed, `unexpected global ${k}`);
   assert.deepEqual(Array.from(G.CSV_COLUMNS), HEADER);
 });

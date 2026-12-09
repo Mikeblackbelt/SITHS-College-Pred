@@ -57,6 +57,7 @@ function onOpen() {
     .addItem('Calculate odds', 'calculateOdds')
     .addItem('Guidance', 'writeGuidance')
     .addItem('Find scholarships for selected row', 'menuFindScholarships')
+    .addItem('Check scholarship search', 'menuCheckScholarships')
     .addSeparator()
     .addItem('Open the web dashboard', 'openDashboards')
     .addToUi();
@@ -155,6 +156,13 @@ function writeGuidance() {
   ss.toast('Wrote ' + (rows.length - 1) + ' guidance rows for ' + entries.filter(function (e) { return e.student; }).length + ' students.', 'Guidance', 6);
 }
 
+/* Scholarship search in two steps, so nothing waits on one long request:
+ *   1. The menu saves a job (document properties) and schedules a one-off background trigger. It returns at once.
+ *   2. The trigger (runScholarshipJobs, up to 6 minutes) calls the dashboard server and writes the results.
+ * A small dialog checks every few seconds; it can be closed and "Check scholarship search" asked later. */
+var SH_JOB_PREFIX = 'scholJob:';
+var SH_JOB_HANDLER = 'runScholarshipJobs';
+
 function menuFindScholarships() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getActiveSheet();
@@ -162,37 +170,123 @@ function menuFindScholarships() {
   if (sh.getName() !== SH_STUDENTS) { ui.alert('Click a student row on the "' + SH_STUDENTS + '" sheet first.'); return; }
   var row = sh.getActiveRange().getRow();
   if (row < 2 || row > sh.getLastRow()) { ui.alert('Click a student row (not the header) on the "' + SH_STUDENTS + '" sheet first.'); return; }
-  shShowProgress_('Searching the web for scholarships. This takes about a minute and a half. No name is sent.', 'findScholarshipsForRow', row);
+  var job;
+  try { job = shStartScholarshipJob_(ss, row); } catch (err) { ui.alert(String(err && err.message || err)); return; }
+  shShowJobProgress_(job.id, job.label);
 }
 
-/** Called by the progress dialog (must stay public). Searches for the student on one Students row. */
-function findScholarshipsForRow(row) {
-  row = Math.floor(+row);
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+/* Step 1: build the payload now (so later edits to the row don't matter), save the job, schedule the trigger. */
+function shStartScholarshipJob_(ss, row) {
   var sh = ss.getSheetByName(SH_STUDENTS);
-  if (!sh || !(row >= 2) || row > sh.getLastRow()) throw new Error('That row is not a student row.');
   var lastCol = sh.getLastColumn();
   var header = sh.getRange(1, 1, 1, lastCol).getValues()[0];
   var values = sh.getRange(row, 1, 1, lastCol).getValues()[0];
   var e = shComputeEntries_(header, [values], shIndex_(true), shParams_(), row)[0];
   if (!e || !e.student) throw new Error(e && e.errors.length ? e.errors.join(' ') : 'That row has no student.');
-  var payload = shScholarshipPayload_(e.student, e.results.map(function (x) { return x.c.n; }));
-  var res;
-  try {
-    res = UrlFetchApp.fetch(SH_SCHOLARSHIP_URL, {
-      method: 'post', contentType: 'text/plain', payload: JSON.stringify(payload),
-      followRedirects: true, muteHttpExceptions: true,
-    });
-  } catch (err) {
-    throw new Error('Could not reach the dashboard server (' + String(err && err.message || err).slice(0, 200) + '). Try again in a minute.');
-  }
-  var out = shParseScholarshipReply_(res.getResponseCode(), res.getContentText());
-  var when = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
-  var rows = shScholarshipRows_(e.label, out.items, when, out.note);
-  shReplaceScholarshipRows_(ss, e.label, rows);
+  var job = { id: Utilities.getUuid().slice(0, 8), label: e.label, status: 'queued', created: Date.now(),
+    payload: shScholarshipPayload_(e.student, e.results.map(function (x) { return x.c.n; })) };
+  var props = PropertiesService.getDocumentProperties();
+  props.setProperty(SH_JOB_PREFIX + job.id, JSON.stringify(job));
+  props.setProperty('scholLatest', job.id);
+  var when = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd HH:mm');
+  shReplaceScholarshipRows_(ss, e.label, [shScholarshipRows_(e.label, [], when, 'Searching... results appear here in about 2 minutes.')[0]]);
+  shEnsureJobTrigger_();
   SpreadsheetApp.flush();
-  return out.items.length ? 'Found ' + out.items.length + ' scholarships. See the Scholarships sheet.'
-    : (out.note || 'No scholarships found.');
+  return job;
+}
+
+function shEnsureJobTrigger_() {
+  var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === SH_JOB_HANDLER; });
+  if (!has) ScriptApp.newTrigger(SH_JOB_HANDLER).timeBased().after(1000).create();
+}
+
+function shJobs_(props) {
+  var all = props.getProperties(), jobs = [];
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf(SH_JOB_PREFIX) !== 0) return;
+    try { jobs.push(JSON.parse(all[k])); } catch (e) { props.deleteProperty(k); }
+  });
+  return jobs.sort(function (a, b) { return a.created - b.created; });
+}
+
+/** Step 2, run by the background trigger (must stay public). Runs every queued search, then removes its trigger. */
+function runScholarshipJobs() {
+  var lock = LockService.getDocumentLock();
+  if (!lock.tryLock(5000)) return; // another run is already working through the queue
+  var props = PropertiesService.getDocumentProperties();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  try {
+    var started = Date.now();
+    shJobs_(props).forEach(function (job) {
+      if (job.status === 'done' || job.status === 'error') {
+        if (Date.now() - job.created > 24 * 3600 * 1000) props.deleteProperty(SH_JOB_PREFIX + job.id); // tidy old jobs
+        return;
+      }
+      if (Date.now() - started > 4 * 60 * 1000) return; // leave the rest for the next run
+      job.status = 'running'; job.startedAt = Date.now();
+      props.setProperty(SH_JOB_PREFIX + job.id, JSON.stringify(job));
+      try {
+        var res = UrlFetchApp.fetch(SH_SCHOLARSHIP_URL, {
+          method: 'post', contentType: 'text/plain', payload: JSON.stringify(job.payload),
+          followRedirects: true, muteHttpExceptions: true,
+        });
+        var out = shParseScholarshipReply_(res.getResponseCode(), res.getContentText());
+        var when = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
+        shReplaceScholarshipRows_(ss, job.label, shScholarshipRows_(job.label, out.items, when, out.note));
+        job.status = 'done';
+        job.message = out.items.length ? 'Found ' + out.items.length + ' scholarship' + (out.items.length === 1 ? '' : 's') + ' for ' + job.label + '. See the Scholarships sheet.' : (out.note || 'No scholarships found.');
+      } catch (err) {
+        job.status = 'error';
+        job.message = 'The search failed: ' + String(err && err.message || err).slice(0, 300);
+        var when2 = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
+        shReplaceScholarshipRows_(ss, job.label, [shScholarshipRows_(job.label, [], when2, job.message)[0]]);
+      }
+      delete job.payload; // nothing personal kept once finished
+      props.setProperty(SH_JOB_PREFIX + job.id, JSON.stringify(job));
+      SpreadsheetApp.flush();
+    });
+    var pending = shJobs_(props).some(function (j) { return j.status === 'queued'; });
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === SH_JOB_HANDLER) ScriptApp.deleteTrigger(t); });
+    if (pending) ScriptApp.newTrigger(SH_JOB_HANDLER).timeBased().after(1000).create();
+  } finally { lock.releaseLock(); }
+}
+
+/** Polled by the progress dialog (must stay public). */
+function checkScholarshipJob(id) {
+  var props = PropertiesService.getDocumentProperties();
+  var raw = props.getProperty(SH_JOB_PREFIX + String(id || props.getProperty('scholLatest') || ''));
+  if (!raw) return { status: 'missing', message: 'No scholarship search found. Run "Find scholarships for selected row".' };
+  var job = JSON.parse(raw);
+  // Self-heal: a job still queued after 3 minutes with no trigger gets a new one.
+  if (job.status === 'queued' && Date.now() - job.created > 3 * 60 * 1000) shEnsureJobTrigger_();
+  var waited = Math.round((Date.now() - job.created) / 1000);
+  return { status: job.status, label: job.label, waited: waited,
+    message: job.message || (job.status === 'running' ? 'Searching the web for ' + job.label + '...' : 'Waiting for Google to start the search...') };
+}
+
+function menuCheckScholarships() {
+  var r = checkScholarshipJob('');
+  SpreadsheetApp.getUi().alert('Scholarship search', (r.label ? r.label + ': ' : '') + r.message, SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+/* Dialog that polls checkScholarshipJob every 8 seconds; closing it doesn't stop the search. */
+function shShowJobProgress_(id, label) {
+  var html = HtmlService.createHtmlOutput(
+    '<style>body{font-family:Arial,sans-serif;margin:0;padding:18px;box-sizing:border-box;font-size:14px;color:#333}' +
+    '.spinner{width:30px;height:30px;border:4px solid #e0e0e0;border-top:4px solid #1a73e8;border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 12px}' +
+    '@keyframes spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.spinner{animation:none}}' +
+    '#msg{text-align:center}.done{color:#1e8e3e;font-weight:600}.error{color:#d93025;font-weight:600}.small{color:#666;font-size:12px;text-align:center;margin-top:10px}</style>' +
+    '<div class="spinner" id="sp"></div><div id="msg"></div><div class="small">You can close this. The search keeps running and results land in the Scholarships sheet. ' +
+    'To check later: SITHS College Odds menu, Check scholarship search.</div>' +
+    '<script>var ID=' + JSON.stringify(String(id)) + ';var m=document.getElementById("msg");m.innerText=' + JSON.stringify('Started a search for ' + label + '. No name is sent.') + ';' +
+    'function stop(cls,t){document.getElementById("sp").style.display="none";m.className=cls;m.innerText=t;}' +
+    'function poll(){google.script.run.withSuccessHandler(function(r){' +
+    'if(r.status==="done"){stop("done",r.message);setTimeout(function(){google.script.host.close();},4000);return;}' +
+    'if(r.status==="error"||r.status==="missing"){stop("error",r.message);return;}' +
+    'm.innerText=r.message+" ("+r.waited+" s)";if(r.waited<480)setTimeout(poll,8000);else stop("error","Still not finished after 8 minutes. Check again later from the menu.");})' +
+    '.withFailureHandler(function(e){setTimeout(poll,15000);}).checkScholarshipJob(ID);}setTimeout(poll,4000);</script>'
+  ).setWidth(380).setHeight(210);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Finding scholarships...');
 }
 
 function openDashboards() {
@@ -546,26 +640,6 @@ function shReplaceScholarshipRows_(ss, label, rows) {
   sh.getRange(start, 6, rows.length, 1).setWrap(true);
   sh.getRange(start, 8, rows.length, 1).setWrap(true);
   sh.setColumnWidth(2, 240); sh.setColumnWidth(6, 300); sh.setColumnWidth(8, 300);
-}
-
-/* Modal spinner that runs a public server function with one integer argument, then closes. */
-function shShowProgress_(message, serverFn, arg) {
-  var html = HtmlService.createHtmlOutput(
-    '<style>body{font-family:Arial,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;' +
-    'height:100%;margin:0;padding:20px;box-sizing:border-box}.spinner{width:36px;height:36px;border:4px solid #e0e0e0;' +
-    'border-top:4px solid #1a73e8;border-radius:50%;animation:spin .8s linear infinite;margin-bottom:16px}' +
-    '@keyframes spin{to{transform:rotate(360deg)}}.message{font-size:14px;color:#333;text-align:center}' +
-    '.done{color:#1e8e3e;font-weight:500}.error{color:#d93025;font-weight:500}</style>' +
-    '<div class="spinner" id="spinner"></div><div class="message" id="msg"></div>' +
-    '<script>document.getElementById("msg").innerText=' + JSON.stringify(String(message)) + ';' +
-    'google.script.run.withSuccessHandler(function(r){document.getElementById("spinner").style.display="none";' +
-    'var m=document.getElementById("msg");m.className="message done";m.innerText="Done! "+(r||"");' +
-    'setTimeout(function(){google.script.host.close();},2500);})' +
-    '.withFailureHandler(function(err){document.getElementById("spinner").style.display="none";' +
-    'var m=document.getElementById("msg");m.className="message error";m.innerText="Error: "+(err&&err.message?err.message:err);})' +
-    '.' + serverFn + '(' + JSON.stringify(Math.floor(+arg)) + ');</script>'
-  ).setWidth(360).setHeight(170);
-  SpreadsheetApp.getUi().showModalDialog(html, 'Finding scholarships...');
 }
 
 /* Grow the sheet's grid when a write would go past it (a new sheet has 1000 rows and 26 columns). */
