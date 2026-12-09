@@ -142,6 +142,42 @@ School Google Workspace accounts (NYC DOE accounts included) may block apps the 
 unverified ones that ask for Classroom access. If students see "access blocked" or a similar error, the school's Google
 admin would have to allow the app. Students can always type their average into the dashboard by hand.
 
+## Google Sheets
+
+A Google Sheet with a bound script (`apps-script/sheets/`) runs the same model for a whole roster at once. The menu
+**SITHS College Odds** has:
+
+- **Set up sheets**: adds a `Students` sheet with the CSV import columns (bold, frozen header, notes on the list
+  columns) and two made-up example rows, plus empty `Results` and `Guidance` sheets. Existing student rows are kept.
+- **Calculate odds**: rewrites `Results`: one row per student and college (matched name, plan, chance, reach / target /
+  safety coloured, SITHS admitted of applied, overall admit rate, U.S. News rank) and, to the right, each student's
+  chance of at least one admit in the Top 20 / Top 50 / Top 100 / Ivy+, the college names that didn't match (fix the
+  spelling and run it again) and any skipped rows.
+- **Guidance**: list balance, early plans and test-score advice for each student, and for non-seniors the average
+  needed in the remaining grades, SAT needed, open AP slots and activity suggestions.
+- **Find scholarships for selected row**: runs the web search for the student on the selected `Students` row and
+  writes the results to `Scholarships` (about 1.5 minutes). The search runs on the dashboard's Apps Script server with
+  the owner's key, daily cap and cache, so there is no key in the sheet. Only profile fields are sent, never the name.
+- **Open the web dashboard**: links to the website and the Apps Script version.
+
+`=SITHS_CHANCE(gpa, college, [sat], [plan], [gradYear])` gives one chance (0-1; format the cell as %) for a cumulative
+GPA at a college, or a message if the name isn't found. Rows use the CSV rules: `gpa_9`..`gpa_12` per grade (or
+`gpaCum`), `courses` as `10:AP Physics 1; ...`, `ecs` as `name|role|level|years|type; ...`, `colleges` as
+`Cornell University|ED; ...`. Optional extra columns `race`, `gender` and `heritage` are used for scholarship matching only.
+
+```bash
+npm run build:gas-sheets          # dist/gas-sheets: Code.js, model files, college data split into data_*.js
+cd dist/gas-sheets && clasp push --force
+```
+
+First time: `clasp create --type sheets --title "SITHS College Odds (Sheet)" --rootDir .` inside `dist/gas-sheets`
+(it makes a new spreadsheet in your Drive), then `node scripts/build-gas-sheets.mjs` again (create overwrites
+`appsscript.json`; the build also writes the file order into `.clasp.json` so the data and model load before
+`Code.js`), then `clasp push --force`. Open the spreadsheet and reload it once; the menu appears after a few seconds.
+The first menu click asks for authorization: choose your account, then **Advanced → Go to SITHS College Odds (Sheet)
+(unsafe) → Allow** (the script is unverified). It asks to edit this spreadsheet only, show menus and dialogs, and
+connect to an external service (the scholarship server).
+
 ## Course requirements
 
 `src/courses.js` holds the SITHS requirements. Required courses are filled in for any grade with an entry, and count

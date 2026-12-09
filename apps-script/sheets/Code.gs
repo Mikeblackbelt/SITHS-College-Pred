@@ -1,0 +1,576 @@
+/**
+ * SITHS College Odds (Sheet) - Google Sheets version of the college-admission-odds tool for
+ * Staten Island Technical High School students.
+ *
+ * One row per student on the "Students" sheet (same columns as the dashboard's CSV import). The menu
+ * "SITHS College Odds" fills "Results" (chance per college, buckets, chance of at least one admit per tier),
+ * "Guidance" (list balance, early plans, test scores, improvement targets) and "Scholarships" (a web search run
+ * by the dashboard server with the owner's key, so no key lives in this sheet and no student name is sent).
+ * =SITHS_CHANCE(gpa, college, [sat], [plan], [gradYear]) gives one chance in a cell.
+ *
+ * The model (model.js, courses.js, csv.js, guidance.js, params.js) and the college data are separate files in
+ * this project, built by scripts/build-gas-sheets.mjs. This file must load after them (see filePushOrder),
+ * but nothing at its top level calls them, so a different order only matters for guidance.js (fixed below).
+ *
+ * INSTALL: npm run build:gas-sheets, then clasp push from dist/gas-sheets. Reload the spreadsheet; the
+ * first menu click asks for authorization (Advanced > Go to ... (unsafe) > Allow).
+ */
+
+// --- CONFIGURATION ---
+var SH_STUDENTS = 'Students';
+var SH_RESULTS = 'Results';
+var SH_GUIDANCE = 'Guidance';
+var SH_SCHOLARSHIPS = 'Scholarships';
+var SH_NETLIFY_URL = 'https://siths-college-odds.netlify.app/';
+var SH_SCHOLARSHIP_URL = 'https://script.google.com/macros/s/AKfycbxKfDe3rqQb79tee41MZX_184nLgMYL-LFE4LF-TgyDshQjh8UAMyPWb601Q9kz4GG1/exec';
+var SH_BUCKET_COLORS = { reach: '#f4cccc', target: '#fff2cc', safety: '#d9ead3' };
+var SH_LEVEL_COLORS = { warn: '#fce5cd', good: '#d9ead3' };
+var SH_RESULT_HEADER = ['Student', 'College', 'Plan', 'Chance', 'Bucket', 'SITHS admitted of applied', 'Overall admit rate', 'U.S. News rank'];
+var SH_TIER_HEADER = ['Student', 'Top 20', 'Top 50', 'Top 100', 'Ivy+', 'Colleges not found', 'Notes'];
+var SH_TIER_COL = SH_RESULT_HEADER.length + 2; // one blank column between the two tables
+var SH_GUIDANCE_HEADER = ['Student', 'Topic', 'Level', 'Advice'];
+var SH_SCHOL_HEADER = ['Student', 'Scholarship', 'Sponsor', 'Amount', 'Deadline', 'Eligibility', 'Link', 'Why it fits', 'Searched'];
+var SH_PLANS = ['RD', 'ED', 'ED2', 'EA', 'EA2', 'REA', 'ROLL'];
+var SH_BOROUGHS = ['Staten Island', 'Brooklyn', 'Manhattan', 'Queens', 'Bronx', 'Outside NYC'];
+// Made-up rows (examples/sample_students.csv), written by "Set up sheets" when the Students sheet is new.
+var SH_EXAMPLE_ROWS = [
+  ['EXAMPLE A (made up, delete this row)', 2027, 95.2, 96.1, 94.8, '', '', 1510, '', 'NY', 'Staten Island', '', 90000, 'Engineering',
+    '10:AP World History A 3 & 4; 10:AP Physics 1; 11:AP US History; 11:AP Calculus BC; 11:AP Chemistry; 11:Science Engineering Research Program (SERP)',
+    'Robotics Team|captain|state|3|activity; NYC Science and Engineering Fair|finalist|regional||award; Microplastics in Staten Island waterways|assistant|regional|2|research; Hospital volunteer|member|school|2|volunteer',
+    'Cornell University|ED; Binghamton University|RD; Stony Brook University|RD'],
+  ['EXAMPLE B (made up, delete this row)', 2028, 92.5, 93.0, '', '', '', '', '', 'NY', 'Brooklyn', 'yes', 40000, 'Biological and Biomedical Sciences',
+    '10:AP World History A 3 & 4; 10:AP Computer Science Principles',
+    'Key Club|officer|school|2|activity; Track|member|regional|2|sport; Op-ed in the school newspaper|lead author|school||publication',
+    'Hunter College|RD; Macaulay Honors College|RD'],
+];
+var SH_HEADER_NOTES = {
+  gpa_9: 'Yearly average for each grade, 100-point scale. Leave future years blank. Or fill gpaCum instead.',
+  courses: 'grade:course, separated by ;  e.g. 10:AP Physics 1; 11:AP Calculus BC',
+  ecs: 'name|role|level|years|type, separated by ;  type: activity, sport, award, publication, research, work, volunteer',
+  colleges: 'College name|plan, separated by ;  plan: RD, ED, ED2, EA, EA2, REA. Names are matched loosely.',
+};
+
+// --- MENU SETUP ---
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('SITHS College Odds')
+    .addItem('Set up sheets', 'setUpSheets')
+    .addItem('Calculate odds', 'calculateOdds')
+    .addItem('Guidance', 'writeGuidance')
+    .addItem('Find scholarships for selected row', 'menuFindScholarships')
+    .addSeparator()
+    .addItem('Open the web dashboard', 'openDashboards')
+    .addToUi();
+}
+
+// --- MENU ACTIONS ---
+
+function setUpSheets() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(SH_STUDENTS) || ss.insertSheet(SH_STUDENTS, 0);
+  var cols = CSV_COLUMNS.slice();
+  var added = 0;
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+  } else {
+    var head = sh.getRange(1, 1, 1, Math.max(cols.length, sh.getLastColumn())).getValues()[0];
+    if (head.map(function (h) { return String(h).trim(); }).indexOf('gradYear') < 0) {
+      if (head.some(function (v) { return String(v).trim() !== ''; })) sh.insertRowBefore(1); // keep what is there
+      sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+    }
+  }
+  if (sh.getLastRow() === 1) {
+    var rows = SH_EXAMPLE_ROWS.map(function (r) { return shAlignRow_(r, cols, sh); });
+    var w = rows[0].length;
+    var range = sh.getRange(2, 1, rows.length, w);
+    range.setValues(rows);
+    range.setBackground('#eeeeee').setFontStyle('italic');
+    sh.getRange(2, 1).setNote('Example rows with made-up data. Replace them with real students or delete them.');
+    added = rows.length;
+  }
+  var lastCol = sh.getLastColumn();
+  sh.getRange(1, 1, 1, lastCol).setFontWeight('bold').setBackground('#cfe2f3');
+  sh.setFrozenRows(1);
+  var header = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  Object.keys(SH_HEADER_NOTES).forEach(function (k) { var i = header.indexOf(k); if (i >= 0) sh.getRange(1, i + 1).setNote(SH_HEADER_NOTES[k]); });
+  [SH_RESULTS, SH_GUIDANCE].forEach(function (n) { if (!ss.getSheetByName(n)) ss.insertSheet(n); });
+  SpreadsheetApp.flush();
+  ss.toast(added ? 'Added ' + added + ' example rows. Replace them with your students, then use Calculate odds.'
+    : 'Sheets are ready. Existing student rows were kept.', 'SITHS College Odds', 6);
+}
+
+function calculateOdds() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var data = shReadStudents_(ss);
+  if (!data) return;
+  var entries = shComputeEntries_(data.header, data.rows, shIndex_(true), shParams_());
+  var table = shResultsTables_(entries);
+  var sh = ss.getSheetByName(SH_RESULTS) || ss.insertSheet(SH_RESULTS);
+  sh.clear();
+  sh.setConditionalFormatRules([]);
+  var main = table.main, tiers = table.tiers;
+  shEnsureSize_(sh, Math.max(main.length, tiers.length), SH_TIER_COL + tiers[0].length - 1);
+  sh.getRange(1, 1, main.length, main[0].length).setValues(main);
+  sh.getRange(1, SH_TIER_COL, tiers.length, tiers[0].length).setValues(tiers);
+  sh.getRange(1, 1, 1, main[0].length).setFontWeight('bold').setBackground('#cfe2f3');
+  sh.getRange(1, SH_TIER_COL, 1, tiers[0].length).setFontWeight('bold').setBackground('#d9d2e9');
+  sh.setFrozenRows(1);
+  if (main.length > 1) {
+    sh.getRange(2, 4, main.length - 1, 1).setNumberFormat('0%');
+    sh.getRange(2, 7, main.length - 1, 1).setNumberFormat('0%');
+    var bucketRange = sh.getRange(2, 5, main.length - 1, 1);
+    sh.setConditionalFormatRules(Object.keys(SH_BUCKET_COLORS).map(function (b) {
+      return SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(b).setBackground(SH_BUCKET_COLORS[b]).setRanges([bucketRange]).build();
+    }));
+  }
+  if (tiers.length > 1) sh.getRange(2, SH_TIER_COL + 1, tiers.length - 1, 4).setNumberFormat('0%');
+  sh.autoResizeColumns(1, SH_TIER_COL + tiers[0].length - 1);
+  SpreadsheetApp.flush();
+  ss.toast(shSummary_(entries), 'Odds calculated', 10);
+}
+
+function writeGuidance() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var data = shReadStudents_(ss);
+  if (!data) return;
+  var params = shParams_();
+  var entries = shComputeEntries_(data.header, data.rows, shIndex_(true), params);
+  var rows = [SH_GUIDANCE_HEADER];
+  entries.forEach(function (e) { rows = rows.concat(shGuidanceRows_(e, params, new Date())); });
+  var sh = ss.getSheetByName(SH_GUIDANCE) || ss.insertSheet(SH_GUIDANCE);
+  sh.clear();
+  sh.setConditionalFormatRules([]);
+  shEnsureSize_(sh, rows.length, rows[0].length);
+  sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+  sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold').setBackground('#cfe2f3');
+  sh.setFrozenRows(1);
+  if (rows.length > 1) {
+    var levelRange = sh.getRange(2, 3, rows.length - 1, 1);
+    sh.setConditionalFormatRules(Object.keys(SH_LEVEL_COLORS).map(function (k) {
+      return SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(k).setBackground(SH_LEVEL_COLORS[k]).setRanges([levelRange]).build();
+    }));
+    sh.getRange(2, 4, rows.length - 1, 1).setWrap(true);
+  }
+  sh.setColumnWidth(1, 200); sh.setColumnWidth(2, 130); sh.setColumnWidth(3, 60); sh.setColumnWidth(4, 700);
+  SpreadsheetApp.flush();
+  ss.toast('Wrote ' + (rows.length - 1) + ' guidance rows for ' + entries.filter(function (e) { return e.student; }).length + ' students.', 'Guidance', 6);
+}
+
+function menuFindScholarships() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getActiveSheet();
+  var ui = SpreadsheetApp.getUi();
+  if (sh.getName() !== SH_STUDENTS) { ui.alert('Click a student row on the "' + SH_STUDENTS + '" sheet first.'); return; }
+  var row = sh.getActiveRange().getRow();
+  if (row < 2 || row > sh.getLastRow()) { ui.alert('Click a student row (not the header) on the "' + SH_STUDENTS + '" sheet first.'); return; }
+  shShowProgress_('Searching the web for scholarships. This takes about a minute and a half. No name is sent.', 'findScholarshipsForRow', row);
+}
+
+/** Called by the progress dialog (must stay public). Searches for the student on one Students row. */
+function findScholarshipsForRow(row) {
+  row = Math.floor(+row);
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(SH_STUDENTS);
+  if (!sh || !(row >= 2) || row > sh.getLastRow()) throw new Error('That row is not a student row.');
+  var lastCol = sh.getLastColumn();
+  var header = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  var values = sh.getRange(row, 1, 1, lastCol).getValues()[0];
+  var e = shComputeEntries_(header, [values], shIndex_(true), shParams_(), row)[0];
+  if (!e || !e.student) throw new Error(e && e.errors.length ? e.errors.join(' ') : 'That row has no student.');
+  var payload = shScholarshipPayload_(e.student, e.results.map(function (x) { return x.c.n; }));
+  var res;
+  try {
+    res = UrlFetchApp.fetch(SH_SCHOLARSHIP_URL, {
+      method: 'post', contentType: 'text/plain', payload: JSON.stringify(payload),
+      followRedirects: true, muteHttpExceptions: true,
+    });
+  } catch (err) {
+    throw new Error('Could not reach the dashboard server (' + String(err && err.message || err).slice(0, 200) + '). Try again in a minute.');
+  }
+  var out = shParseScholarshipReply_(res.getResponseCode(), res.getContentText());
+  var when = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
+  var rows = shScholarshipRows_(e.label, out.items, when, out.note);
+  shReplaceScholarshipRows_(ss, e.label, rows);
+  SpreadsheetApp.flush();
+  return out.items.length ? 'Found ' + out.items.length + ' scholarships. See the Scholarships sheet.'
+    : (out.note || 'No scholarships found.');
+}
+
+function openDashboards() {
+  var html = HtmlService.createHtmlOutput(
+    '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.7">' +
+    '<p>The full dashboard: what-if sliders, suggestions, charts.</p>' +
+    '<p><a href="' + SH_NETLIFY_URL + '" target="_blank" rel="noopener">SITHS College Odds (website)</a><br>' +
+    '<a href="' + SH_SCHOLARSHIP_URL + '" target="_blank" rel="noopener">SITHS College Odds (Google Apps Script version)</a></p>' +
+    '<p style="color:#666;font-size:12px">Student entries on the website stay in your browser.</p></div>'
+  ).setWidth(380).setHeight(190);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Open the web dashboard');
+}
+
+// --- CUSTOM FUNCTION ---
+
+/**
+ * Chance of admission (0 to 1) for a SITHS student with this cumulative GPA, using the same model as the dashboard.
+ *
+ * @param {number} gpa Cumulative GPA on the 100-point scale (grades 9-11). A range works too.
+ * @param {string} college College name, matched loosely ("Binghamton University" works).
+ * @param {number} [sat] SAT score (optional).
+ * @param {string} [plan] RD (default), ED, ED2, EA, EA2 or REA.
+ * @param {number} [gradYear] Graduating class (default: this school year's seniors).
+ * @return {number} The chance from 0 to 1 (format the cell as %), or a message if the college is not found.
+ * @customfunction
+ */
+function SITHS_CHANCE(gpa, college, sat, plan, gradYear) {
+  if (Array.isArray(gpa)) return gpa.map(function (r) { return r.map(function (g) { return SITHS_CHANCE(g, college, sat, plan, gradYear); }); });
+  if (Array.isArray(college)) return college.map(function (r) { return r.map(function (c) { return SITHS_CHANCE(gpa, c, sat, plan, gradYear); }); });
+  return shChanceOne_(shIndex_(false), shParams_(), gpa, college, sat, plan, gradYear, new Date());
+}
+
+// --- PURE HELPERS (no Apps Script services; tested in Node) ---
+
+var SH_INDEX_ = null;   // name index over COLLEGES, built on first use in each execution
+var SH_JOINED_ = false; // U.S. News / Niche joined onto COLLEGES
+
+function shParams_() {
+  return (typeof FITTED_PARAMS !== 'undefined' && FITTED_PARAMS) || DEFAULT_PARAMS;
+}
+
+/* guidance.js reads model functions into globals when it loads. If it loaded before model.js, fill them now. */
+function shFixGuidanceGlobals_() {
+  if (typeof G_MODEL !== 'undefined' && (!G_MODEL || typeof G_MODEL.predict !== 'function')) {
+    G_MODEL = { predict: predict, normalizeStudent: normalizeStudent, collegeStats: collegeStats, apCapFor: apCapFor, ecScore: ecScore, satEquivalent: satEquivalent };
+  }
+  if (typeof G_KEY !== 'function') G_KEY = gradeKey; // declared by guidance.js, undefined if it loaded first
+  if (typeof G_COURSES !== 'undefined' && (!G_COURSES || typeof G_COURSES.withRequiredCourses !== 'function')) {
+    G_COURSES = { SITHS_COURSES: SITHS_COURSES, withRequiredCourses: withRequiredCourses };
+  }
+}
+
+/* The college list with a name index. withRankings joins U.S. News / Niche (Results needs the ranks; the custom
+ * function doesn't, so it skips that work). */
+function shIndex_(withRankings) {
+  shFixGuidanceGlobals_();
+  var raw = typeof COLLEGES !== 'undefined' ? COLLEGES : [];
+  if (withRankings && !SH_JOINED_) {
+    joinRankings(raw, typeof NICHE !== 'undefined' ? NICHE : [], typeof USNEWS !== 'undefined' ? USNEWS : null);
+    SH_JOINED_ = true;
+  }
+  if (!SH_INDEX_ || SH_INDEX_.list !== raw || SH_INDEX_.size !== raw.length) SH_INDEX_ = shBuildIndex_(raw);
+  return SH_INDEX_;
+}
+
+/* Same lookup tables as the dashboard (src/ui.js). */
+function shBuildIndex_(colleges) {
+  var byName = {}, byLoose = {}, byU = {};
+  colleges.forEach(function (c) {
+    byU[c.u] = c;
+    byName[String(c.n).toLowerCase()] = c;
+    nameVariants(c.n).forEach(function (v) { var k = normName(v); (byLoose[k] = byLoose[k] || []).push(c); });
+  });
+  return { list: colleges, size: colleges.length, byName: byName, byLoose: byLoose, byU: byU };
+}
+
+/* Exact (case-insensitive) name first, then a unique hit on the loose key of any name variant. Same as findCollege() in ui.js. */
+function shFindCollege_(idx, name) {
+  var s = String(name == null ? '' : name).trim();
+  if (!s) return null;
+  if (Object.prototype.hasOwnProperty.call(idx.byName, s.toLowerCase())) return idx.byName[s.toLowerCase()];
+  var vs = nameVariants(s);
+  for (var i = 0; i < vs.length; i++) {
+    var k = normName(vs[i]);
+    var hits = (Object.prototype.hasOwnProperty.call(idx.byLoose, k) ? idx.byLoose[k] : []).filter(function (c, j, a) { return a.indexOf(c) === j; });
+    if (hits.length === 1) return hits[0];
+  }
+  return null;
+}
+
+/* Text for a cell: setValues would run anything starting with = + - @ as a formula. */
+function shSafe_(v) {
+  if (v == null) return '';
+  if (typeof v === 'number' || typeof v === 'boolean') return v;
+  var s = String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 5000);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+/* =HYPERLINK for http(s) URLs only; anything else becomes plain text. */
+function shHyperlink_(url, label) {
+  var u = String(url == null ? '' : url).trim();
+  if (!/^https?:\/\/[^\s"<>\\]+$/i.test(u) || u.length > 1500) return shSafe_(u);
+  var l = String(label == null || label === '' ? u : label).replace(/[\u0000-\u001F]+/g, ' ').slice(0, 100);
+  return '=HYPERLINK("' + u.replace(/"/g, '""') + '","' + l.replace(/"/g, '""') + '")';
+}
+
+function shCsvQuote_(v) {
+  var s = v == null ? '' : String(v);
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+
+/* Pad or cut an example row (in CSV_COLUMNS order) to the sheet's header. */
+function shAlignRow_(row, cols, sh) {
+  var lastCol = Math.max(cols.length, sh ? sh.getLastColumn() : 0);
+  var head = sh ? sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String) : cols;
+  return head.map(function (h) { var i = cols.indexOf(String(h).trim()); return i >= 0 ? row[i] : ''; });
+}
+
+/* One Students row -> a student, through the CSV import (src/csv.js) so the rules match the dashboard exactly.
+ * Extra optional columns race, gender and heritage are kept for scholarship matching. */
+function shRowToStudent_(header, row, sheetRow) {
+  var head = header.map(function (h) { return String(h == null ? '' : h).trim(); });
+  var text = head.map(shCsvQuote_).join(',') + '\n' + head.map(function (h, i) { return shCsvQuote_(row[i]); }).join(',');
+  var parsed = parseStudentsCsv(text);
+  var errors = parsed.errors.map(function (e) { return String(e).replace(/^Row 2:/, 'Row ' + sheetRow + ':'); });
+  var s = parsed.students[0] || null;
+  var nameAt = head.indexOf('name');
+  var given = nameAt >= 0 ? String(row[nameAt] == null ? '' : row[nameAt]).trim() : '';
+  var label = given || ('Row ' + sheetRow);
+  if (s) {
+    s.name = label;
+    ['race', 'gender', 'heritage'].forEach(function (k) {
+      var i = head.indexOf(k); if (i >= 0 && row[i] != null && String(row[i]).trim()) s[k] = String(row[i]).trim();
+    });
+  }
+  return { student: s, errors: errors, label: label };
+}
+
+/* Match the typed college names; plans are keyed by the college id, as predict() and guidance expect. */
+function shResolveColleges_(student, idx) {
+  var list = [], plans = {}, unmatched = [];
+  (student.collegeNames || []).forEach(function (x) {
+    var c = shFindCollege_(idx, x.name);
+    if (!c) { if (unmatched.indexOf(x.name) < 0) unmatched.push(x.name); return; }
+    if (list.indexOf(c) >= 0) return; // listed twice: keep the first plan
+    list.push(c);
+    plans[c.u] = SH_PLANS.indexOf(String(x.plan).toUpperCase()) >= 0 ? String(x.plan).toUpperCase() : 'RD';
+  });
+  student.colleges = list.map(function (c) { return c.u; });
+  student.plans = plans;
+  return { list: list, unmatched: unmatched };
+}
+
+/* header: the Students header row; rows: the data rows (sheet row firstRow, firstRow+1, ...). */
+function shComputeEntries_(header, rows, idx, params, firstRow) {
+  var start = firstRow || 2, out = [];
+  rows.forEach(function (row, i) {
+    var sheetRow = start + i;
+    if (!row.some(function (v) { return v !== '' && v != null && String(v).trim() !== ''; })) return; // blank row
+    var p = shRowToStudent_(header, row, sheetRow);
+    var e = { row: sheetRow, label: p.label, student: p.student, errors: p.errors, results: [], tiers: [], unmatched: [], warnings: [] };
+    if (p.student) {
+      var m = shResolveColleges_(p.student, idx);
+      var norm = normalizeStudent(p.student);
+      e.unmatched = m.unmatched;
+      e.warnings = norm.warnings;
+      e.results = m.list.map(function (c) { var r = predict(p.student, c, params, norm); return { c: c, r: r, p: r.p }; });
+      e.tiers = tierChances(e.results);
+    }
+    out.push(e);
+  });
+  return out;
+}
+
+function shUsnewsCell_(c) {
+  if (!c.usnews) return '';
+  return c.usnews.list === 'national' ? c.usnews.rank : c.usnews.rank + ' (liberal arts)';
+}
+
+/* Two rectangular tables: one row per student x college, and one row per student with the tier odds and notes. */
+function shResultsTables_(entries) {
+  var main = [SH_RESULT_HEADER.slice()], tiers = [SH_TIER_HEADER.slice()];
+  entries.forEach(function (e) {
+    var label = shSafe_(e.label);
+    e.results.forEach(function (x) {
+      var st = x.r.stats;
+      var siths = st.nApplied ? st.nAccepted + ' of ' + st.nApplied + (st.unreliable ? ' (counts inconsistent)' : '') : 'none on record';
+      main.push([label, shSafe_(x.c.n), (e.student.plans || {})[x.c.u] || 'RD', x.r.p, x.r.bucket, siths,
+        st.nationalRate == null ? '' : st.nationalRate, shUsnewsCell_(x.c)]);
+    });
+    var notes = e.errors.slice();
+    if (e.student && !e.results.length && !e.unmatched.length) notes.push('No colleges listed.');
+    notes = notes.concat(e.warnings || []);
+    var t = {}; (e.tiers || []).forEach(function (x) { t[x.key] = x.p == null ? '' : x.p; });
+    tiers.push([label, e.student ? t.t20 : '', e.student ? t.t50 : '', e.student ? t.t100 : '', e.student ? t.ivyPlus : '',
+      shSafe_(e.unmatched.join('; ')), shSafe_(notes.join(' '))].map(function (v) { return v == null ? '' : v; }));
+  });
+  return { main: main, tiers: tiers };
+}
+
+function shSummary_(entries) {
+  var ok = entries.filter(function (e) { return e.student; });
+  var nRes = ok.reduce(function (a, e) { return a + e.results.length; }, 0);
+  var parts = [ok.length + ' student' + (ok.length === 1 ? '' : 's') + ', ' + nRes + ' college result' + (nRes === 1 ? '' : 's') + '.'];
+  var skipped = entries.length - ok.length;
+  if (skipped) parts.push(skipped + ' row' + (skipped === 1 ? '' : 's') + ' skipped (see Notes).');
+  var miss = [];
+  entries.forEach(function (e) { e.unmatched.forEach(function (n) { miss.push(n + ' (row ' + e.row + ')'); }); });
+  if (miss.length) parts.push('Not found, check spelling: ' + miss.slice(0, 8).join('; ') + (miss.length > 8 ? '; ...' : '') + '.');
+  return parts.join(' ');
+}
+
+function shPct_(p) { return p >= 0.995 ? 'over 99%' : p < 0.005 ? 'under 1%' : Math.round(p * 100) + '%'; }
+
+var SH_TOPIC = { list: 'College list', plan: 'Early plans', test: 'Test scores' };
+
+/* Readable Guidance rows: [Student, Topic, Level, Advice]. */
+function shGuidanceRows_(e, params, today) {
+  var label = shSafe_(e.label), rows = [];
+  var add = function (topic, level, text) { rows.push([label, topic, level, shSafe_(text)]); };
+  if (!e.student) { e.errors.forEach(function (x) { add('Row skipped', 'warn', x); }); return rows; }
+  if (e.unmatched.length) add('College list', 'warn', 'Not found (check spelling): ' + e.unmatched.join('; ') + '.');
+  collegeGuidance(e.student, e.results, params, today).forEach(function (g) { add(SH_TOPIC[g.kind] || g.kind, g.level, g.text); });
+  var t = improvementTargets(e.student, e.results, params, today);
+  if (t.senior) { add('Targets', 'info', 'Senior year: the grades colleges see are set, so there are no GPA or SAT targets.'); return rows; }
+  var gradesText = function (gs) { return (gs.length === 1 ? 'grade ' : 'grades ') + gs.join(', '); };
+  t.gpa.forEach(function (x) {
+    add('GPA needed', 'info', x.average == null
+      ? 'Even a 100 average in ' + gradesText(x.grades) + ' would not make ' + x.college + ' ' + x.label + ' (now ' + shPct_(x.now) + ').'
+      : 'An average of ' + x.average.toFixed(1) + ' in ' + gradesText(x.grades) + ' would make ' + x.college + ' ' + x.label + ' (now ' + shPct_(x.now) + ').');
+  });
+  t.sat.forEach(function (x) {
+    add('SAT needed', 'info', 'An SAT of ' + x.sat + ' would make ' + x.college + (x.goal < 0.5 ? ' a target' : ' a safety') + ' (now ' + shPct_(x.now) + ').');
+  });
+  t.rigor.forEach(function (x) {
+    add('Open AP slots', 'info', 'Grade ' + x.grade + ': ' + x.open + ' more AP' + (x.open === 1 ? '' : 's') + ' allowed (SITHS cap ' + x.cap + ').');
+  });
+  t.activities.forEach(function (text) { add('Activities', 'info', text); });
+  return rows;
+}
+
+/* The profile fields the dashboard sends, built field by field so the name (or anything else) never goes along. */
+function shScholarshipPayload_(s, collegeNames) {
+  var n = function (v) { return v == null || v === '' || !isFinite(+v) ? null : +v; };
+  var gpa = {};
+  Object.keys(s.gpaByYear || {}).forEach(function (k) { if (/^\d{4}-\d{2}$/.test(k) && n(s.gpaByYear[k]) !== null) gpa[k] = +s.gpaByYear[k]; });
+  var student = {
+    gradYear: +s.gradYear,
+    gpaByYear: gpa,
+    gpaCum: n(s.gpaCum),
+    sat: n(s.sat),
+    act: n(s.act),
+    state: String(s.state || 'NY').toUpperCase(),
+    borough: SH_BOROUGHS.indexOf(s.borough) >= 0 ? s.borough : '',
+    income: n(s.income),
+    firstGen: !!s.firstGen,
+    major: String(s.major || ''),
+    race: String(s.race || ''),
+    gender: String(s.gender || ''),
+    heritage: String(s.heritage || ''),
+    ecs: (s.ecs || []).filter(function (x) { return x && String(x.name || '').trim(); }).map(function (x) {
+      return { type: String(x.type || 'activity'), name: String(x.name), role: String(x.role || ''), level: String(x.level || 'school'), years: +x.years || 1 };
+    }),
+  };
+  return { action: 'scholarships', student: student, collegeNames: (collegeNames || []).slice(0, 15).map(String) };
+}
+
+/* The dashboard endpoint's reply -> { items, summary, note }. Throws a readable error. */
+function shParseScholarshipReply_(code, text) {
+  var data = null;
+  try { data = JSON.parse(text); } catch (e) { data = null; }
+  if (!data || typeof data !== 'object') throw new Error('The dashboard server sent an unexpected reply (HTTP ' + code + '). Try again later.');
+  if (!data.ok) throw new Error(String(data.error || 'The scholarship search failed.').slice(0, 300));
+  var r = data.result || {};
+  var items = (Array.isArray(r.items) ? r.items : []).filter(function (x) { return x && typeof x === 'object' && x.name; }).slice(0, 40);
+  return { items: items, summary: String(r.summary || ''), note: String(r.note || '') };
+}
+
+/* Returned text is data: every cell goes through shSafe_, the URL only through shHyperlink_. */
+function shScholarshipRows_(label, items, when, note) {
+  var who = shSafe_(label);
+  if (!items.length) return [[who, shSafe_(note || 'No scholarships found.'), '', '', '', '', '', '', when]];
+  return items.map(function (x) {
+    var t = function (v) { return shSafe_(v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)); };
+    return [who, t(x.name), t(x.sponsor), t(x.amount), t(x.deadline), t(x.eligibility), shHyperlink_(x.url, 'Official page'), t(x.why), when];
+  });
+}
+
+/* Custom function core. Returns a chance 0-1, '' for a blank row, or a message. */
+function shChanceOne_(idx, params, gpa, college, sat, plan, gradYear, today) {
+  if (gpa === '' || gpa == null) return '';
+  if (college === '' || college == null) return '';
+  var g = +gpa;
+  if (!isFinite(g) || g < 50 || g > 105) return 'GPA must be on the 100-point scale (50-105)';
+  var c = shFindCollege_(idx, college);
+  if (!c) return 'College not found: ' + String(college).slice(0, 80);
+  var p = String(plan == null || plan === '' ? 'RD' : plan).trim().toUpperCase();
+  if (SH_PLANS.indexOf(p) < 0) return 'Plan must be one of ' + SH_PLANS.join(', ');
+  var s = sat === '' || sat == null ? null : +sat;
+  if (s !== null && (!isFinite(s) || s < 400 || s > 1600)) return 'SAT must be 400-1600';
+  var d = today || new Date();
+  var gy = gradYear === '' || gradYear == null ? (d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear()) : Math.round(+gradYear);
+  if (!(gy >= 2020 && gy <= 2040)) return 'gradYear must be a year like 2027';
+  var plans = {}; plans[c.u] = p;
+  var student = { gradYear: gy, gpaCum: g, sat: s, courses: [], ecs: [], plans: plans, colleges: [c.u], state: 'NY' };
+  return predict(student, c, params).p;
+}
+
+// --- SHEET I/O HELPERS ---
+
+function shReadStudents_(ss) {
+  var sh = ss.getSheetByName(SH_STUDENTS);
+  if (!sh || sh.getLastRow() < 2) {
+    SpreadsheetApp.getUi().alert('No students yet. Use "Set up sheets" from the SITHS College Odds menu, then fill in the Students sheet.');
+    return null;
+  }
+  var values = sh.getDataRange().getValues();
+  var header = values[0];
+  if (header.map(function (h) { return String(h).trim(); }).indexOf('gradYear') < 0) {
+    SpreadsheetApp.getUi().alert('The Students sheet needs its header row (with a gradYear column). Use "Set up sheets" to add it.');
+    return null;
+  }
+  return { header: header, rows: values.slice(1) };
+}
+
+/* Replace this student's earlier rows on the Scholarships sheet with the new ones. */
+function shReplaceScholarshipRows_(ss, label, rows) {
+  var sh = ss.getSheetByName(SH_SCHOLARSHIPS) || ss.insertSheet(SH_SCHOLARSHIPS);
+  var w = SH_SCHOL_HEADER.length;
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, w).setValues([SH_SCHOL_HEADER]).setFontWeight('bold').setBackground('#cfe2f3');
+    sh.setFrozenRows(1);
+  }
+  var last = sh.getLastRow();
+  if (last >= 2) {
+    var names = sh.getRange(2, 1, last - 1, 1).getValues();
+    var target = String(label);
+    for (var i = names.length - 1; i >= 0; i--) {
+      if (String(names[i][0]) !== target) continue;
+      var end = i;
+      while (i - 1 >= 0 && String(names[i - 1][0]) === target) i--;
+      sh.deleteRows(i + 2, end - i + 1);
+    }
+  }
+  var start = sh.getLastRow() + 1;
+  shEnsureSize_(sh, start + rows.length - 1, w);
+  // Plain-text format so deadlines and amounts are not turned into dates or numbers; the Link column keeps formulas.
+  sh.getRange(start, 1, rows.length, 6).setNumberFormat('@');
+  sh.getRange(start, 8, rows.length, 2).setNumberFormat('@');
+  sh.getRange(start, 1, rows.length, w).setValues(rows);
+  sh.getRange(start, 6, rows.length, 1).setWrap(true);
+  sh.getRange(start, 8, rows.length, 1).setWrap(true);
+  sh.setColumnWidth(2, 240); sh.setColumnWidth(6, 300); sh.setColumnWidth(8, 300);
+}
+
+/* Modal spinner that runs a public server function with one integer argument, then closes. */
+function shShowProgress_(message, serverFn, arg) {
+  var html = HtmlService.createHtmlOutput(
+    '<style>body{font-family:Arial,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+    'height:100%;margin:0;padding:20px;box-sizing:border-box}.spinner{width:36px;height:36px;border:4px solid #e0e0e0;' +
+    'border-top:4px solid #1a73e8;border-radius:50%;animation:spin .8s linear infinite;margin-bottom:16px}' +
+    '@keyframes spin{to{transform:rotate(360deg)}}.message{font-size:14px;color:#333;text-align:center}' +
+    '.done{color:#1e8e3e;font-weight:500}.error{color:#d93025;font-weight:500}</style>' +
+    '<div class="spinner" id="spinner"></div><div class="message" id="msg"></div>' +
+    '<script>document.getElementById("msg").innerText=' + JSON.stringify(String(message)) + ';' +
+    'google.script.run.withSuccessHandler(function(r){document.getElementById("spinner").style.display="none";' +
+    'var m=document.getElementById("msg");m.className="message done";m.innerText="Done! "+(r||"");' +
+    'setTimeout(function(){google.script.host.close();},2500);})' +
+    '.withFailureHandler(function(err){document.getElementById("spinner").style.display="none";' +
+    'var m=document.getElementById("msg");m.className="message error";m.innerText="Error: "+(err&&err.message?err.message:err);})' +
+    '.' + serverFn + '(' + JSON.stringify(Math.floor(+arg)) + ');</script>'
+  ).setWidth(360).setHeight(170);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Finding scholarships...');
+}
+
+/* Grow the sheet's grid when a write would go past it (a new sheet has 1000 rows and 26 columns). */
+function shEnsureSize_(sh, rows, cols) {
+  var r = sh.getMaxRows(), c = sh.getMaxColumns();
+  if (rows > r) sh.insertRowsAfter(r, rows - r);
+  if (cols > c) sh.insertColumnsAfter(c, cols - c);
+}
