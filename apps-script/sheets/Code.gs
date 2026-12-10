@@ -32,35 +32,53 @@ var SH_GUIDANCE_HEADER = ['Student', 'Topic', 'Level', 'Advice'];
 var SH_SCHOL_HEADER = ['Student', 'Scholarship', 'Sponsor', 'Amount', 'Deadline', 'Eligibility', 'Link', 'Why it fits', 'Searched'];
 var SH_PLANS = ['RD', 'ED', 'ED2', 'EA', 'EA2', 'REA', 'ROLL'];
 var SH_BOROUGHS = ['Staten Island', 'Brooklyn', 'Manhattan', 'Queens', 'Bronx', 'Outside NYC'];
-// Made-up rows (examples/sample_students.csv), written by "Set up sheets" when the Students sheet is new.
-var SH_EXAMPLE_ROWS = [
-  ['EXAMPLE A (made up, delete this row)', 2027, 95.2, 96.1, 94.8, '', '', 1510, '', 'NY', 'Staten Island', '', 90000, 'Engineering',
-    '10:AP World History A 3 & 4; 10:AP Physics 1; 11:AP US History; 11:AP Calculus BC; 11:AP Chemistry; 11:Science Engineering Research Program (SERP)',
-    'Robotics Team|captain|state|3|activity; NYC Science and Engineering Fair|finalist|regional||award; Microplastics in Staten Island waterways|assistant|regional|2|research; Hospital volunteer|member|school|2|volunteer',
-    'Cornell University|ED; Binghamton University|RD; Stony Brook University|RD'],
-  ['EXAMPLE B (made up, delete this row)', 2028, 92.5, 93.0, '', '', '', '', '', 'NY', 'Brooklyn', 'yes', 40000, 'Biological and Biomedical Sciences',
-    '10:AP World History A 3 & 4; 10:AP Computer Science Principles',
-    'Key Club|officer|school|2|activity; Track|member|regional|2|sport; Op-ed in the school newspaper|lead author|school||publication',
-    'Hunter College|RD; Macaulay Honors College|RD'],
-];
+var SH_LEVELS = ['school', 'regional', 'city', 'state', 'national', 'international'];
+// Readable headers for the Students sheet. The CSV keys (gradYear, gpa_9, ...) are still accepted as headers, so
+// a sheet set up before, or a CSV pasted in, keeps working.
+var SH_COLUMN_LABELS = {
+  name: 'Name', gradYear: 'Class of', gpa_9: 'Grade 9 avg', gpa_10: 'Grade 10 avg', gpa_11: 'Grade 11 avg',
+  gpa_12: 'Grade 12 avg', gpaCum: 'Overall avg', sat: 'SAT', act: 'ACT', state: 'State', borough: 'Borough',
+  firstGen: 'First-gen', income: 'Family income', major: 'Intended major', courses: 'Courses', ecs: 'Activities',
+  colleges: 'Colleges',
+};
 var SH_HEADER_NOTES = {
-  gpa_9: 'Yearly average for each grade, 100-point scale. Leave future years blank. Or fill gpaCum instead.',
-  courses: 'grade:course, separated by ;  e.g. 10:AP Physics 1; 11:AP Calculus BC',
+  name: 'Any label you like. It stays in this sheet and is never sent anywhere.',
+  gradYear: 'Graduating class, e.g. 2027 for this year\'s seniors.',
+  gpa_9: 'Yearly average for each grade, 100-point scale. Leave future years blank, or fill Overall avg instead.',
+  gpaCum: 'Optional: one overall average instead of the yearly ones.',
+  firstGen: 'Tick if no parent finished a four-year degree.',
+  income: 'Yearly family income in dollars (optional, used for scholarships).',
+  courses: 'grade:course, separated by ;  e.g. 10:AP Physics 1; 11:AP Calculus BC. Easier: SITHS College Odds > Add or edit a student.',
   ecs: 'name|role|level|years|type, separated by ;  type: activity, sport, award, publication, research, work, volunteer',
   colleges: 'College name|plan, separated by ;  plan: RD, ED, ED2, EA, EA2, REA. Names are matched loosely.',
 };
+var SH_EXAMPLE_PREFIX = 'EXAMPLE ';
 
 // --- MENU SETUP ---
 function onOpen() {
+  // A new or old-style Students sheet is set up on open, so the columns and examples are there without a click.
+  try { shAutoSetUp_(SpreadsheetApp.getActiveSpreadsheet()); } catch (e) { /* the menu still works */ }
   SpreadsheetApp.getUi().createMenu('SITHS College Odds')
-    .addItem('Set up sheets', 'setUpSheets')
+    .addItem('Add or edit a student', 'menuStudentForm')
     .addItem('Calculate odds', 'calculateOdds')
     .addItem('Guidance', 'writeGuidance')
     .addItem('Find scholarships for selected row', 'menuFindScholarships')
     .addItem('Check scholarship search', 'menuCheckScholarships')
     .addSeparator()
+    .addItem('Set up sheets', 'setUpSheets')
+    .addItem('Add example students', 'addExampleStudents')
     .addItem('Open the web dashboard', 'openDashboards')
     .addToUi();
+}
+
+/* Set up when the Students sheet is missing, empty, or still has the CSV keys as its header. */
+function shAutoSetUp_(ss) {
+  var sh = ss.getSheetByName(SH_STUDENTS);
+  if (sh && sh.getLastRow() > 0) {
+    var head = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(function (h) { return String(h).trim(); });
+    if (head.indexOf('gradYear') < 0) return; // already readable headers (or something else the user made)
+  }
+  setUpSheets();
 }
 
 // --- MENU ACTIONS ---
@@ -68,35 +86,102 @@ function onOpen() {
 function setUpSheets() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(SH_STUDENTS) || ss.insertSheet(SH_STUDENTS, 0);
-  var cols = CSV_COLUMNS.slice();
+  var labels = shHeaderLabels_();
   var added = 0;
   if (sh.getLastRow() === 0) {
-    sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+    sh.getRange(1, 1, 1, labels.length).setValues([labels]);
   } else {
-    var head = sh.getRange(1, 1, 1, Math.max(cols.length, sh.getLastColumn())).getValues()[0];
-    if (head.map(function (h) { return String(h).trim(); }).indexOf('gradYear') < 0) {
+    var head = sh.getRange(1, 1, 1, Math.max(labels.length, sh.getLastColumn())).getValues()[0];
+    var keys = head.map(shHeaderKey_);
+    if (keys.indexOf('gradYear') < 0) {
       if (head.some(function (v) { return String(v).trim() !== ''; })) sh.insertRowBefore(1); // keep what is there
-      sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+      sh.getRange(1, 1, 1, labels.length).setValues([labels]);
+    } else {
+      // Known columns get their readable label in place; data and any extra columns stay where they are.
+      var relabeled = head.map(function (h, i) { return SH_COLUMN_LABELS[keys[i]] || h; });
+      sh.getRange(1, 1, 1, relabeled.length).setValues([relabeled]);
     }
   }
-  if (sh.getLastRow() === 1) {
-    var rows = SH_EXAMPLE_ROWS.map(function (r) { return shAlignRow_(r, cols, sh); });
-    var w = rows[0].length;
-    var range = sh.getRange(2, 1, rows.length, w);
-    range.setValues(rows);
-    range.setBackground('#eeeeee').setFontStyle('italic');
-    sh.getRange(2, 1).setNote('Example rows with made-up data. Replace them with real students or delete them.');
-    added = rows.length;
-  }
-  var lastCol = sh.getLastColumn();
-  sh.getRange(1, 1, 1, lastCol).setFontWeight('bold').setBackground('#cfe2f3');
-  sh.setFrozenRows(1);
-  var header = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
-  Object.keys(SH_HEADER_NOTES).forEach(function (k) { var i = header.indexOf(k); if (i >= 0) sh.getRange(1, i + 1).setNote(SH_HEADER_NOTES[k]); });
+  if (sh.getLastRow() === 1) added = shAppendExamples_(sh);
+  shFormatStudents_(sh);
   [SH_RESULTS, SH_GUIDANCE].forEach(function (n) { if (!ss.getSheetByName(n)) ss.insertSheet(n); });
+  ss.setActiveSheet(sh);
   SpreadsheetApp.flush();
-  ss.toast(added ? 'Added ' + added + ' example rows. Replace them with your students, then use Calculate odds.'
-    : 'Sheets are ready. Existing student rows were kept.', 'SITHS College Odds', 6);
+  ss.toast(added ? 'Added ' + added + ' made-up example students. Add your own with "Add or edit a student", then use Calculate odds.'
+    : 'Sheets are ready. Existing student rows were kept.', 'SITHS College Odds', 8);
+}
+
+function addExampleStudents() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(SH_STUDENTS);
+  if (!sh || sh.getLastRow() === 0) { setUpSheets(); return; }
+  var n = shAppendExamples_(sh);
+  shFormatStudents_(sh);
+  ss.setActiveSheet(sh);
+  ss.toast(n ? 'Added ' + n + ' made-up example students.' : 'The example students are already there.', 'SITHS College Odds', 6);
+}
+
+/* Append the example students that are not on the sheet yet (matched by name). Returns how many were added. */
+function shAppendExamples_(sh) {
+  var lastCol = Math.max(sh.getLastColumn(), CSV_COLUMNS.length);
+  var header = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  var nameCol = header.map(shHeaderKey_).indexOf('name');
+  var have = {};
+  if (nameCol >= 0 && sh.getLastRow() > 1) {
+    sh.getRange(2, nameCol + 1, sh.getLastRow() - 1, 1).getValues().forEach(function (r) { have[String(r[0]).trim()] = true; });
+  }
+  var rows = shExampleRows_(new Date()).filter(function (r) { return !have[r[0]]; }).map(function (r) { return shAlignRow_(r, header); });
+  if (!rows.length) return 0;
+  var start = sh.getLastRow() + 1;
+  shEnsureSize_(sh, start + rows.length - 1, rows[0].length);
+  var range = sh.getRange(start, 1, rows.length, rows[0].length);
+  range.setValues(rows);
+  range.setBackground('#f3f3f3').setFontStyle('italic');
+  sh.getRange(start, 1).setNote('Made-up example students. Replace them with real students or delete the rows.');
+  return rows.length;
+}
+
+/* Header style, notes, column widths and input checks (dropdowns, number ranges, a checkbox) on the Students sheet. */
+function shFormatStudents_(sh) {
+  var lastCol = sh.getLastColumn();
+  var header = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  var keys = header.map(shHeaderKey_);
+  sh.getRange(1, 1, 1, lastCol).setFontWeight('bold').setBackground('#cfe2f3').setVerticalAlignment('middle').setWrap(true);
+  sh.setFrozenRows(1);
+  if (keys.indexOf('name') === 0) sh.setFrozenColumns(1);
+  var n = Math.max(sh.getMaxRows() - 1, 1);
+  var col = function (k) { var i = keys.indexOf(k); return i < 0 ? null : sh.getRange(2, i + 1, n, 1); };
+  var dv = function () { return SpreadsheetApp.newDataValidation().setAllowInvalid(false); };
+  var num = function (k, lo, hi, help) { var r = col(k); if (r) r.setDataValidation(dv().requireNumberBetween(lo, hi).setHelpText(help).build()); };
+  keys.forEach(function (k, i) {
+    var note = SH_HEADER_NOTES[k] || (/^gpa_1[012]$/.test(k) ? SH_HEADER_NOTES.gpa_9 : '');
+    if (note) sh.getRange(1, i + 1).setNote(note);
+    var w = { name: 170, courses: 320, ecs: 320, colleges: 320, major: 170, borough: 115, income: 105 }[k] || (k ? 85 : 0);
+    if (w) sh.setColumnWidth(i + 1, w);
+  });
+  var years = shClassYears_(new Date()).map(function (x) { return x.year; });
+  var gy = col('gradYear');
+  if (gy) gy.setDataValidation(dv().requireNumberBetween(2020, 2040).setHelpText('Graduating class, e.g. ' + years[0] + ' for this year\'s seniors.').build());
+  ['gpa_9', 'gpa_10', 'gpa_11', 'gpa_12', 'gpaCum'].forEach(function (k) { num(k, 50, 105, 'Average on the 100-point scale (50-105). Leave blank if there is none yet.'); });
+  num('sat', 400, 1600, 'SAT total, 400-1600.');
+  num('act', 1, 36, 'ACT composite, 1-36.');
+  num('income', 0, 100000000, 'Yearly family income in dollars.');
+  var b = col('borough');
+  if (b) b.setDataValidation(dv().requireValueInList(SH_BOROUGHS, true).build());
+  var fg = col('firstGen');
+  if (fg) {
+    // A yes/no dropdown, not a checkbox: checkboxes put FALSE in every empty row, which would read as student rows.
+    var used = Math.max(sh.getLastRow() - 1, 0);
+    if (used) {
+      var cells = sh.getRange(2, keys.indexOf('firstGen') + 1, used, 1);
+      cells.setValues(cells.getValues().map(function (r) {
+        var v = r[0], s = String(v).trim();
+        return [v === true || /^(1|y|yes|true)$/i.test(s) ? 'yes' : v === false || /^(0|n|no|false)$/i.test(s) ? 'no' : s];
+      }));
+    }
+    fg.setDataValidation(dv().requireValueInList(['yes', 'no'], true).build());
+  }
+  ['courses', 'ecs', 'colleges'].forEach(function (k) { var r = col(k); if (r) r.setWrap(true); });
 }
 
 function calculateOdds() {
@@ -300,6 +385,91 @@ function openDashboards() {
   SpreadsheetApp.getUi().showModalDialog(html, 'Open the web dashboard');
 }
 
+// --- STUDENT FORM (sidebar) ---
+// The form writes one Students row. Everything stays in this spreadsheet; nothing is sent anywhere.
+
+function menuStudentForm() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss.getSheetByName(SH_STUDENTS) || ss.getSheetByName(SH_STUDENTS).getLastRow() === 0) setUpSheets();
+  var html = HtmlService.createHtmlOutputFromFile('Sidebar').setTitle('Add or edit a student');
+  SpreadsheetApp.getUi().showSidebar(html);
+}
+
+/** Lists for the form, plus the selected student if a student row is selected (called by the sidebar). */
+function sidebarData() {
+  var out = shSidebarCatalog_(shIndex_(false).list, new Date());
+  var sel = sidebarLoadSelected();
+  out.selected = sel && sel.form ? sel : null;
+  return out;
+}
+
+/** The student on the selected row of the Students sheet, as form values (called by the sidebar). */
+function sidebarLoadSelected() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getActiveSheet();
+  if (!sh || sh.getName() !== SH_STUDENTS) return { error: 'Click a student row on the "' + SH_STUDENTS + '" sheet first.' };
+  var row = sh.getActiveRange().getRow();
+  if (row < 2 || row > sh.getLastRow()) return { error: 'Click a student row (not the header) first.' };
+  var lastCol = sh.getLastColumn();
+  var header = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  var values = sh.getRange(row, 1, 1, lastCol).getValues()[0];
+  var p = shRowToStudent_(header, values, row);
+  if (!p.student) return { error: p.errors.join(' ') || 'Row ' + row + ' has no student.' };
+  var nameAt = header.map(shHeaderKey_).indexOf('name');
+  var name = nameAt >= 0 ? String(values[nameAt] == null ? '' : values[nameAt]).trim() : '';
+  return { row: row, name: name, form: shStudentToForm_(p.student, name) };
+}
+
+/** Save the form as a new row (target null) or over target.row, after checking it with the CSV rules. */
+function sidebarSaveStudent(form, target) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(SH_STUDENTS);
+  if (!sh || sh.getLastRow() === 0) { setUpSheets(); sh = ss.getSheetByName(SH_STUDENTS); }
+  var lock = LockService.getDocumentLock();
+  lock.waitLock(10000);
+  try {
+    var lastCol = Math.max(sh.getLastColumn(), 1);
+    var header = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+    var keys = header.map(shHeaderKey_);
+    var missing = CSV_COLUMNS.filter(function (k) { return keys.indexOf(k) < 0; });
+    if (missing.length) { // add any missing standard column at the end, so nothing from the form is lost
+      sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing.map(function (k) { return SH_COLUMN_LABELS[k] || k; })]);
+      lastCol += missing.length;
+      header = header.concat(missing.map(function (k) { return SH_COLUMN_LABELS[k] || k; }));
+      keys = keys.concat(missing);
+    }
+    var rowVals = shFormToRow_(form);
+    var row;
+    if (target && target.row) {
+      row = Math.round(+target.row);
+      var nameAt = keys.indexOf('name');
+      var now = row >= 2 && row <= sh.getLastRow() && nameAt >= 0 ? String(sh.getRange(row, nameAt + 1).getValue()).trim() : null;
+      if (now === null || now !== String(target.name == null ? '' : target.name).trim()) {
+        throw new Error('Row ' + target.row + ' changed since it was loaded. Select the student again and click "Load selected row", or save as new.');
+      }
+    } else {
+      row = sh.getLastRow() + 1;
+    }
+    var p = shRowToStudent_(CSV_COLUMNS, rowVals, row);
+    if (!p.student) throw new Error(p.errors.join(' ').replace(/ — row skipped\./g, '.') || 'Check the form.');
+    var old = row <= sh.getLastRow() ? sh.getRange(row, 1, 1, lastCol).getValues()[0] : header.map(function () { return ''; });
+    var cells = keys.map(function (k, i) {
+      var j = CSV_COLUMNS.indexOf(k);
+      return j < 0 ? old[i] : shSafe_(rowVals[j]); // extra columns (race, notes, ...) are kept as they were
+    });
+    shEnsureSize_(sh, row, lastCol);
+    var range = sh.getRange(row, 1, 1, lastCol);
+    range.setValues([cells]);
+    range.setBackground(null).setFontStyle('normal');
+    SpreadsheetApp.flush();
+    var notes = [];
+    var m = shResolveColleges_(p.student, shIndex_(false));
+    if (m.unmatched.length) notes.push('Not in the college list (check spelling): ' + m.unmatched.join('; ') + '.');
+    notes = notes.concat(scheduleIssues(p.student.courses || []));
+    return { row: row, name: String(rowVals[0]), label: p.label, notes: notes };
+  } finally { lock.releaseLock(); }
+}
+
 // --- CUSTOM FUNCTION ---
 
 /**
@@ -398,17 +568,127 @@ function shCsvQuote_(v) {
   return '"' + s.replace(/"/g, '""') + '"';
 }
 
-/* Pad or cut an example row (in CSV_COLUMNS order) to the sheet's header. */
-function shAlignRow_(row, cols, sh) {
-  var lastCol = Math.max(cols.length, sh ? sh.getLastColumn() : 0);
-  var head = sh ? sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String) : cols;
-  return head.map(function (h) { var i = cols.indexOf(String(h).trim()); return i >= 0 ? row[i] : ''; });
+/* A header cell -> its CSV key: the key itself (any case) or its readable label; anything else is returned trimmed. */
+function shHeaderKey_(h) {
+  var s = String(h == null ? '' : h).trim(), low = s.toLowerCase();
+  for (var i = 0; i < CSV_COLUMNS.length; i++) {
+    var k = CSV_COLUMNS[i];
+    if (low === k.toLowerCase() || low === String(SH_COLUMN_LABELS[k] || '').toLowerCase()) return k;
+  }
+  return s;
+}
+
+function shHeaderLabels_() { return CSV_COLUMNS.map(function (k) { return SH_COLUMN_LABELS[k] || k; }); }
+
+/* The four classes in school now, seniors first. The school year starts in July (as in guidance.js). */
+function shClassYears_(today) {
+  var d = today || new Date();
+  var senior = d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear();
+  var names = ['seniors', 'juniors', 'sophomores', 'freshmen'];
+  return names.map(function (n, i) { return { year: senior + i, grade: 12 - i, label: 'Class of ' + (senior + i) + ' (' + n + ')' }; });
+}
+
+/* Made-up example students, one per grade, in CSV_COLUMNS order. Years follow the current school year. */
+function shExampleRows_(today) {
+  var y = shClassYears_(today).map(function (c) { return c.year; });
+  return [
+    [SH_EXAMPLE_PREFIX + 'A (senior, made up)', y[0], 95.2, 96.1, 94.8, '', '', 1510, '', 'NY', 'Staten Island', 'no', 90000, 'Engineering',
+      '9:Geometry; 9:Computer Science & Engineering; 10:Algebra II; 10:AP Physics 1; 10:AP World History A 3 & 4; 10:Russian Accelerated / Advanced Heritage; 11:AP US History; 11:AP Calculus BC; 11:AP Chemistry',
+      'Robotics Team|captain|state|3|activity; NYC Science and Engineering Fair|finalist|regional||award; Microplastics in Staten Island waterways|assistant|regional|2|research; Hospital volunteer|member|school|2|volunteer',
+      'Cornell University|ED; Binghamton University|RD; Stony Brook University|RD; Rensselaer Polytechnic Institute|EA'],
+    [SH_EXAMPLE_PREFIX + 'B (junior, made up)', y[1], 92.5, 93.0, '', '', '', '', '', 'NY', 'Brooklyn', 'yes', 40000, 'Biology',
+      '9:Algebra I; 9:Intro to AV Engineering & TV Studio; 10:Geometry; 10:Russian (regular track); 10:Physics / Lab; 10:AP World History A 3 & 4; 10:AP Computer Science Principles; 11:AP US History; 11:AP Biology',
+      'Key Club|officer|school|2|activity; Track|member|regional|2|sport; Op-ed in the school newspaper|lead author|school||publication',
+      'Hunter College|RD; Macaulay Honors College|RD; Binghamton University|EA'],
+    [SH_EXAMPLE_PREFIX + 'C (sophomore, made up)', y[2], 94.0, '', '', '', '', '', '', 'NY', 'Staten Island', 'no', '', 'Computer Science',
+      '9:Geometry; 9:Computer Science & Engineering; 10:Algebra II; 10:Physics / Lab; 10:AP Computer Science Principles; 10:AP World History A 3 & 4; 10:Russian (regular track)',
+      'Math Team|member|city|1|activity; Coding club|founder|school|1|activity',
+      'New York University|RD; Stony Brook University|EA; Rutgers University-New Brunswick|EA'],
+    [SH_EXAMPLE_PREFIX + 'D (freshman, made up)', y[3], 93.5, '', '', '', '', '', '', 'NY', 'Queens', 'no', '', '',
+      '9:Algebra II; 9:Intro to AV Engineering & TV Studio',
+      'Debate|member|school|1|activity',
+      'Columbia University|RD; Fordham University|EA'],
+  ];
+}
+
+/* A row in CSV_COLUMNS order -> cells under the sheet's header (readable labels or keys). Unknown columns get ''. */
+function shAlignRow_(row, header) {
+  return (header || CSV_COLUMNS).map(function (h) { var i = CSV_COLUMNS.indexOf(shHeaderKey_(h)); return i >= 0 ? row[i] : ''; });
+}
+
+/* Text from the form: no control characters, trimmed, capped. inList also drops ; and | (the list separators). */
+function shFormText_(v, max, inList) {
+  var s = String(v == null ? '' : v).replace(/[\u0000-\u001F\u007F]+/g, ' ');
+  if (inList) s = s.replace(/[;|]+/g, ',');
+  return s.replace(/\s+/g, ' ').trim().slice(0, max || 120);
+}
+
+function shFormNum_(v) {
+  if (v === '' || v == null) return '';
+  var n = +v;
+  return isFinite(n) ? n : String(v).slice(0, 20); // left as text so the CSV rules report it
+}
+
+/* The sidebar form -> a row in CSV_COLUMNS order (the same text the sheet holds). */
+function shFormToRow_(f) {
+  f = f || {};
+  var gpa = f.gpa || {};
+  var courses = (Array.isArray(f.courses) ? f.courses : []).filter(function (c) {
+    return c && [9, 10, 11, 12].indexOf(+c.grade) >= 0 && shFormText_(c.name, 100, true);
+  }).slice(0, 80).map(function (c) { return +c.grade + ':' + shFormText_(c.name, 100, true); });
+  var seen = {};
+  courses = courses.filter(function (c) { if (seen[c]) return false; seen[c] = true; return true; });
+  var ecs = (Array.isArray(f.ecs) ? f.ecs : []).filter(function (e) { return e && shFormText_(e.name, 100, true); }).slice(0, 30).map(function (e) {
+    var type = EC_TYPES[e.type] ? e.type : 'activity';
+    var role = EC_TYPES[type].roles.indexOf(e.role) >= 0 ? e.role : EC_TYPES[type].roles[0];
+    var level = SH_LEVELS.indexOf(e.level) >= 0 ? e.level : 'school';
+    var years = EC_TYPES[type].oneTime ? '' : Math.min(4, Math.max(1, Math.round(+e.years) || 1));
+    return [shFormText_(e.name, 100, true), role, level, years, type].join('|');
+  });
+  var cols = (Array.isArray(f.colleges) ? f.colleges : []).filter(function (c) { return c && shFormText_(c.name, 120, true); }).slice(0, 40).map(function (c) {
+    var plan = String(c.plan || 'RD').toUpperCase();
+    return shFormText_(c.name, 120, true) + '|' + (SH_PLANS.indexOf(plan) >= 0 ? plan : 'RD');
+  });
+  return [shFormText_(f.name, 80), shFormNum_(f.gradYear), shFormNum_(gpa[9]), shFormNum_(gpa[10]), shFormNum_(gpa[11]), shFormNum_(gpa[12]),
+    shFormNum_(f.gpaCum), shFormNum_(f.sat), shFormNum_(f.act), shFormText_(f.state || 'NY', 2).toUpperCase(),
+    SH_BOROUGHS.indexOf(f.borough) >= 0 ? f.borough : '', f.firstGen ? 'yes' : 'no', shFormNum_(f.income), shFormText_(f.major, 80),
+    courses.join('; '), ecs.join('; '), cols.join('; ')];
+}
+
+/* A parsed student (shRowToStudent_) -> the sidebar form. */
+function shStudentToForm_(s, name) {
+  var gpa = {};
+  [9, 10, 11, 12].forEach(function (g) { var v = (s.gpaByYear || {})[gradeKey(s.gradYear, g)]; gpa[g] = v == null ? '' : v; });
+  var blank = function (v) { return v == null ? '' : v; };
+  return {
+    name: name || '', gradYear: s.gradYear, gpa: gpa, gpaCum: blank(s.gpaCum), sat: blank(s.sat), act: blank(s.act),
+    state: s.state || 'NY', borough: s.borough || '', firstGen: !!s.firstGen, income: blank(s.income), major: s.major || '',
+    courses: (s.courses || []).map(function (c) { return { grade: c.grade, name: c.name }; }),
+    ecs: (s.ecs || []).map(function (e) { return { type: e.type, name: e.name, role: e.role, level: e.level, years: e.years }; }),
+    colleges: (s.collegeNames || []).map(function (c) { return { name: c.name, plan: c.plan }; }),
+  };
+}
+
+/* Everything the sidebar needs to draw its lists. */
+function shSidebarCatalog_(colleges, today) {
+  var majors = {};
+  colleges.forEach(function (c) { (c.p && c.p.majors || []).forEach(function (m) { majors[m] = 1; }); });
+  var ec = {};
+  Object.keys(EC_TYPES).forEach(function (k) { ec[k] = { label: EC_TYPES[k].label, roles: EC_TYPES[k].roles.slice(), oneTime: !!EC_TYPES[k].oneTime }; });
+  return {
+    colleges: colleges.map(function (c) { return String(c.n); }).sort(function (a, b) { return a.localeCompare(b); }),
+    majors: Object.keys(majors).sort().slice(0, 300),
+    courses: SITHS_COURSES.map(function (c) { return { name: c.name, grades: c.grades.slice(), ap: !!c.ap, adv: !!c.adv }; }),
+    requirements: JSON.parse(JSON.stringify(SITHS_REQUIREMENTS)),
+    ecTypes: ec, levels: SH_LEVELS.slice(), plans: SH_PLANS.slice(), boroughs: SH_BOROUGHS.slice(),
+    classes: shClassYears_(today),
+  };
 }
 
 /* One Students row -> a student, through the CSV import (src/csv.js) so the rules match the dashboard exactly.
  * Extra optional columns race, gender and heritage are kept for scholarship matching. */
 function shRowToStudent_(header, row, sheetRow) {
-  var head = header.map(function (h) { return String(h == null ? '' : h).trim(); });
+  var head = header.map(shHeaderKey_);
   var text = head.map(shCsvQuote_).join(',') + '\n' + head.map(function (h, i) { return shCsvQuote_(row[i]); }).join(',');
   var parsed = parseStudentsCsv(text);
   var errors = parsed.errors.map(function (e) { return String(e).replace(/^Row 2:/, 'Row ' + sheetRow + ':'); });
@@ -605,8 +885,8 @@ function shReadStudents_(ss) {
   }
   var values = sh.getDataRange().getValues();
   var header = values[0];
-  if (header.map(function (h) { return String(h).trim(); }).indexOf('gradYear') < 0) {
-    SpreadsheetApp.getUi().alert('The Students sheet needs its header row (with a gradYear column). Use "Set up sheets" to add it.');
+  if (header.map(shHeaderKey_).indexOf('gradYear') < 0) {
+    SpreadsheetApp.getUi().alert('The Students sheet needs its header row (with a "Class of" column). Use "Set up sheets" to add it.');
     return null;
   }
   return { header: header, rows: values.slice(1) };
