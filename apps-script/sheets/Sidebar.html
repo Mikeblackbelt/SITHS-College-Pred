@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --ink: #1d2433; --muted: #5f6b7a; --line: #d6dbe3; --accent: #a8117a; --soft: #f6f2f5; --ok: #1e7a3c; --bad: #b3261e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 0 12px 90px; font: 13px/1.4 Arial, Helvetica, sans-serif; color: var(--ink); }
+  h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin: 16px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  label { display: block; margin: 6px 0; color: var(--muted); font-size: 12px; }
+  label > input, label > select { display: block; width: 100%; margin-top: 2px; }
+  input, select, button { font: inherit; color: var(--ink); }
+  input, select { padding: 5px 6px; border: 1px solid var(--line); border-radius: 4px; background: #fff; min-width: 0; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input:disabled { background: #f1f1f1; color: #999; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  label.check { display: flex; gap: 6px; align-items: center; color: var(--ink); font-size: 13px; }
+  label.check input { width: auto; margin: 0; }
+  .hint { color: var(--muted); font-size: 11.5px; margin: 2px 0 6px; }
+  #top { position: sticky; top: 0; background: #fff; z-index: 2; padding: 10px 0 8px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #mode { font-weight: bold; }
+  button { border: 1px solid var(--line); background: #fff; border-radius: 4px; padding: 5px 9px; cursor: pointer; }
+  button:hover { background: var(--soft); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: bold; }
+  button.primary:hover { background: #8e0e67; }
+  button.x { border: none; background: none; color: var(--muted); padding: 0 4px; font-size: 16px; line-height: 1; }
+  details { border: 1px solid var(--line); border-radius: 4px; margin: 6px 0; }
+  summary { padding: 6px 8px; cursor: pointer; font-weight: bold; }
+  summary .count { font-weight: normal; color: var(--muted); }
+  details > div { padding: 2px 8px 8px; }
+  fieldset { border: none; padding: 0; margin: 6px 0; }
+  legend { font-size: 12px; color: var(--muted); padding: 0; margin-bottom: 2px; }
+  .opt { display: flex; gap: 6px; align-items: flex-start; padding: 1px 0; }
+  label.opt { color: var(--ink); font-size: 12.5px; margin: 0; }
+  label.opt > input { display: inline-block; width: auto; flex: none; margin: 2px 0 0; }
+  label.opt > span { flex: 1; }
+  .tag { font-size: 10px; border-radius: 3px; padding: 0 4px; margin-left: 4px; background: #e8e1f0; color: #4a2a6a; }
+  .tag.req { background: #e3eef7; color: #1d4f7a; }
+  .card { border: 1px solid var(--line); border-radius: 4px; padding: 6px; margin: 6px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; position: relative; }
+  .card .wide { grid-column: 1 / -1; display: flex; gap: 4px; }
+  .card .wide input { flex: 1; }
+  .addcol { display: grid; grid-template-columns: 1fr 64px auto; gap: 4px; }
+  ul { list-style: none; padding: 0; margin: 6px 0; }
+  li { display: grid; grid-template-columns: 1fr 64px auto; gap: 4px; align-items: center; padding: 3px 0; border-bottom: 1px dotted var(--line); }
+  li.unknown .cname::after { content: ' (not in list)'; color: var(--bad); font-size: 11px; }
+  .actions { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 8px 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+  #msg { margin: 10px 0; white-space: pre-line; }
+  #msg.ok { color: var(--ok); } #msg.bad { color: var(--bad); }
+  #loading { color: var(--muted); padding: 30px 0; text-align: center; }
+</style>
+</head>
+<body>
+<div id="top"><span id="mode">New student</span><button type="button" id="load" title="Load the student on the selected row of the Students sheet">Load selected row</button></div>
+<div id="loading">Loading...</div>
+<form id="f" autocomplete="off" hidden>
+  <h2>Student</h2>
+  <label>Name or label <input id="name" maxlength="80" placeholder="e.g. Alex R."></label>
+  <p class="hint">Stays in this sheet. It is never sent anywhere, including the scholarship search.</p>
+  <label>Class of <select id="gradYear"></select></label>
+  <div class="row2">
+    <label>Borough <select id="borough"></select></label>
+    <label>State <input id="state" maxlength="2" value="NY"></label>
+  </div>
+  <label class="check"><input type="checkbox" id="firstGen"> First-generation college student</label>
+  <div class="row2">
+    <label>Family income ($/yr) <input id="income" type="number" min="0" step="1000" placeholder="optional"></label>
+    <label>Intended major <input id="major" list="majors" maxlength="80" placeholder="optional"></label>
+  </div>
+
+  <h2>Grades and tests</h2>
+  <p class="hint">Yearly average on the 100-point scale. Leave a year blank if it has no average yet.</p>
+  <div class="row4" id="gpaBox"></div>
+  <label>Overall average (optional, instead of yearly) <input id="gpaCum" type="number" min="50" max="105" step="0.01"></label>
+  <div class="row2">
+    <label>SAT <input id="sat" type="number" min="400" max="1600" step="10" placeholder="optional"></label>
+    <label>ACT <input id="act" type="number" min="1" max="36" placeholder="optional"></label>
+  </div>
+
+  <h2>Courses</h2>
+  <p class="hint">Tick what was taken or is planned. Required courses are ticked for you once a grade has any course.</p>
+  <div id="courseBox"></div>
+
+  <h2>Activities</h2>
+  <div id="ecBox"></div>
+  <button type="button" id="addEc">+ Add activity</button>
+
+  <h2>Colleges</h2>
+  <div class="addcol">
+    <input id="colName" list="colleges" placeholder="Start typing a college" aria-label="College">
+    <select id="colPlan" aria-label="Plan"></select>
+    <button type="button" id="addCol">Add</button>
+  </div>
+  <ul id="colList"></ul>
+
+  <div id="msg" role="status" aria-live="polite"></div>
+  <div class="actions">
+    <button type="submit" id="save" class="primary">Add to sheet</button>
+    <button type="button" id="saveNew" hidden>Save as new row</button>
+    <button type="button" id="clear">Clear</button>
+  </div>
+</form>
+<datalist id="colleges"></datalist>
+<datalist id="majors"></datalist>
+<script>
+(function () {
+  var D = null, target = null, ecs = [], cols = [], extras = {};
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, props, kids) {
+    var e = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      if (k === 'text') e.textContent = props[k];
+      else if (k === 'cls') e.className = props[k];
+      else if (k in e && typeof props[k] !== 'string') e[k] = props[k];
+      else e.setAttribute(k, props[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+    return e;
+  };
+  var options = function (sel, list, value) {
+    sel.textContent = '';
+    list.forEach(function (o) {
+      var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o;
+      sel.appendChild(el('option', { value: String(v), text: String(t), selected: String(v) === String(value) }));
+    });
+  };
+  var say = function (text, cls) { var m = $('msg'); m.textContent = text || ''; m.className = cls || ''; };
+
+  function currentGrade() {
+    var y = +$('gradYear').value, c = D.classes.filter(function (x) { return x.year === y; })[0];
+    if (c) return c.grade;
+    return y < D.classes[0].year ? 13 : 9; // graduated: every year counts; future class: treat as a freshman
+  }
+
+  // --- grades ---
+  function renderGpa(values) {
+    var box = $('gpaBox'), keep = values || readGpa(), g = currentGrade();
+    box.textContent = '';
+    [9, 10, 11, 12].forEach(function (gr) {
+      var input = el('input', { type: 'number', min: '50', max: '105', step: '0.01', id: 'gpa' + gr, value: keep[gr] == null ? '' : String(keep[gr]) });
+      if (gr > g) { input.disabled = true; input.placeholder = 'not yet'; input.value = ''; }
+      box.appendChild(el('label', { text: 'Grade ' + gr }, [input]));
+    });
+  }
+  function readGpa() {
+    var o = {};
+    [9, 10, 11, 12].forEach(function (g) { var i = $('gpa' + g); o[g] = i && !i.disabled ? i.value : ''; });
+    return o;
+  }
+
+  // --- courses ---
+  function renderCourses(selected) {
+    var box = $('courseBox'), g0 = currentGrade(), have = {};
+    (selected || []).forEach(function (c) { have[c.grade + '|' + c.name] = true; });
+    box.textContent = '';
+    [9, 10, 11, 12].forEach(function (g) {
+      var req = D.requirements[g] || {}, always = req.always || [], picks = req.pick || [], used = {};
+      always.forEach(function (n) { used[n] = 1; });
+      picks.forEach(function (p) { p.options.forEach(function (n) { used[n] = 1; }); });
+      var inner = el('div');
+      var box2 = el('details', { open: g === Math.min(g0, 12) }, [el('summary', {}, [document.createTextNode('Grade ' + g + ' '), el('span', { cls: 'count' })]), inner]);
+      box2.dataset.grade = g;
+      var opt = function (type, name, label, checked, tags, group) {
+        var input = el('input', { type: type, checked: !!checked });
+        input.dataset.grade = g; input.dataset.name = name;
+        if (group) input.name = group;
+        if (tags.indexOf('req') >= 0) input.dataset.req = '1';
+        var lab = el('label', { cls: 'opt' }, [input, el('span', { text: label })]);
+        tags.forEach(function (t) { lab.lastChild.appendChild(el('span', { cls: 'tag' + (t === 'req' ? ' req' : ''), text: t === 'req' ? 'required' : t })); });
+        return lab;
+      };
+      if (always.length) {
+        var fs0 = el('fieldset', {}, [el('legend', { text: 'Everyone takes' })]);
+        always.forEach(function (n) { var info = courseOf(n); fs0.appendChild(opt('checkbox', n, n, have[g + '|' + n], ['req'].concat(info && info.ap ? ['AP'] : []))); });
+        inner.appendChild(fs0);
+      }
+      picks.forEach(function (p) {
+        var multi = (p.max || 1) > 1, group = 'pick-' + g + '-' + p.key;
+        var fs = el('fieldset', {}, [el('legend', { text: p.label + (multi ? ' (one or more)' : ' (pick one)') })]);
+        var any = false;
+        p.options.forEach(function (n) {
+          var info = courseOf(n), on = !!have[g + '|' + n]; any = any || on;
+          fs.appendChild(opt(multi ? 'checkbox' : 'radio', n, n, on, info && info.ap ? ['AP'] : [], multi ? null : group));
+        });
+        if (!multi) fs.appendChild(opt('radio', '', 'Not chosen yet', !any, [], group));
+        inner.appendChild(fs);
+      });
+      var others = D.courses.filter(function (c) { return c.grades.indexOf(g) >= 0 && !used[c.name]; });
+      var fs2 = el('fieldset', {}, [el('legend', { text: 'Electives and other courses' })]);
+      others.forEach(function (c) { fs2.appendChild(opt('checkbox', c.name, c.name, have[g + '|' + c.name], c.ap ? ['AP'] : c.adv ? ['advanced'] : [])); });
+      // Courses from the sheet that are not in this grade's lists stay ticked so saving keeps them.
+      (selected || []).forEach(function (c) {
+        if (c.grade !== g || used[c.name] || others.some(function (o) { return o.name === c.name; })) return;
+        fs2.appendChild(opt('checkbox', c.name, c.name + ' (from the sheet)', true, []));
+      });
+      inner.appendChild(fs2);
+      box.appendChild(box2);
+    });
+    box.querySelectorAll('input').forEach(function (i) { i.addEventListener('change', onCourseChange); });
+    countCourses();
+  }
+  function courseOf(n) { for (var i = 0; i < D.courses.length; i++) if (D.courses[i].name === n) return D.courses[i]; return null; }
+  function onCourseChange(ev) {
+    var i = ev.target, g = i.dataset.grade;
+    if (i.checked && i.dataset.name && !i.dataset.req) {
+      $('courseBox').querySelectorAll('input[data-req][data-grade="' + g + '"]').forEach(function (r) { r.checked = true; });
+    }
+    countCourses();
+  }
+  function readCourses() {
+    var out = [];
+    $('courseBox').querySelectorAll('input').forEach(function (i) { if (i.checked && i.dataset.name) out.push({ grade: +i.dataset.grade, name: i.dataset.name }); });
+    return out;
+  }
+  function countCourses() {
+    $('courseBox').querySelectorAll('details').forEach(function (d) {
+      var n = 0, ap = 0;
+      d.querySelectorAll('input').forEach(function (i) { if (i.checked && i.dataset.name) { n++; var c = courseOf(i.dataset.name); if (c && c.ap) ap++; } });
+      d.querySelector('.count').textContent = n ? '(' + n + ' course' + (n === 1 ? '' : 's') + (ap ? ', ' + ap + ' AP' : '') + ')' : '';
+    });
+  }
+
+  // --- activities ---
+  function renderEcs() {
+    var box = $('ecBox');
+    box.textContent = '';
+    ecs.forEach(function (e, idx) {
+      var T = D.ecTypes[e.type] || D.ecTypes.activity;
+      var type = el('select', { 'aria-label': 'Type' }); options(type, Object.keys(D.ecTypes).map(function (k) { return [k, D.ecTypes[k].label]; }), e.type);
+      var name = el('input', { value: e.name || '', maxlength: '100', placeholder: 'Name, e.g. Robotics Team', 'aria-label': 'Activity name' });
+      var role = el('select', { 'aria-label': 'Role' }); options(role, T.roles, e.role);
+      var level = el('select', { 'aria-label': 'Level' }); options(level, D.levels, e.level || 'school');
+      var years = el('select', { 'aria-label': 'Years' }); options(years, [[1, '1 year'], [2, '2 years'], [3, '3 years'], [4, '4 years']], e.years || 1);
+      var rm = el('button', { type: 'button', cls: 'x', text: '×', title: 'Remove', 'aria-label': 'Remove activity' });
+      type.addEventListener('change', function () { e.type = type.value; var r = D.ecTypes[e.type].roles; if (r.indexOf(e.role) < 0) e.role = r[0]; renderEcs(); });
+      name.addEventListener('input', function () { e.name = name.value; });
+      role.addEventListener('change', function () { e.role = role.value; });
+      level.addEventListener('change', function () { e.level = level.value; });
+      years.addEventListener('change', function () { e.years = +years.value; });
+      rm.addEventListener('click', function () { ecs.splice(idx, 1); renderEcs(); });
+      box.appendChild(el('div', { cls: 'card' }, [el('div', { cls: 'wide' }, [name, rm]), type, role, level, T.oneTime ? el('span') : years]));
+    });
+  }
+
+  // --- colleges ---
+  function known(n) { var s = String(n).toLowerCase(); return D.colleges.some(function (c) { return c.toLowerCase() === s; }); }
+  function renderCols() {
+    var ul = $('colList');
+    ul.textContent = '';
+    cols.forEach(function (c, idx) {
+      var plan = el('select', { 'aria-label': 'Plan for ' + c.name }); options(plan, D.plans, c.plan);
+      plan.addEventListener('change', function () { c.plan = plan.value; });
+      var rm = el('button', { type: 'button', cls: 'x', text: '×', title: 'Remove', 'aria-label': 'Remove ' + c.name });
+      rm.addEventListener('click', function () { cols.splice(idx, 1); renderCols(); });
+      ul.appendChild(el('li', { cls: known(c.name) ? '' : 'unknown' }, [el('span', { cls: 'cname', text: c.name }), plan, rm]));
+    });
+  }
+  function addCollege() {
+    var n = $('colName').value.trim();
+    if (!n) return;
+    if (cols.some(function (c) { return c.name.toLowerCase() === n.toLowerCase(); })) { say(n + ' is already on the list.', 'bad'); return; }
+    cols.push({ name: n, plan: $('colPlan').value });
+    $('colName').value = ''; $('colPlan').value = 'RD';
+    renderCols();
+    say(known(n) ? '' : '"' + n + '" is not in the college list. Pick a name from the suggestions so it can be matched.', known(n) ? '' : 'bad');
+  }
+
+  // --- whole form ---
+  function fill(f, loaded) {
+    f = f || {};
+    $('name').value = f.name || '';
+    var yrs = D.classes.map(function (c) { return [c.year, c.label]; });
+    if (f.gradYear && !D.classes.some(function (c) { return c.year === +f.gradYear; })) yrs.push([+f.gradYear, 'Class of ' + f.gradYear]);
+    options($('gradYear'), yrs, f.gradYear || D.classes[1].year);
+    options($('borough'), [['', '(choose)']].concat(D.boroughs), f.borough || '');
+    $('state').value = f.state || 'NY';
+    $('firstGen').checked = !!f.firstGen;
+    $('income').value = f.income == null ? '' : f.income;
+    $('major').value = f.major || '';
+    renderGpa(f.gpa || {});
+    $('gpaCum').value = f.gpaCum == null ? '' : f.gpaCum;
+    $('sat').value = f.sat == null ? '' : f.sat;
+    $('act').value = f.act == null ? '' : f.act;
+    renderCourses(f.courses || []);
+    ecs = (f.ecs || []).map(function (e) { return { type: e.type, name: e.name, role: e.role, level: e.level, years: e.years }; });
+    renderEcs();
+    cols = (f.colleges || []).map(function (c) { return { name: c.name, plan: c.plan || 'RD' }; });
+    renderCols();
+    target = loaded ? { row: loaded.row, name: loaded.name } : null;
+    $('mode').textContent = target ? 'Editing row ' + target.row : 'New student';
+    $('save').textContent = target ? 'Save row ' + target.row : 'Add to sheet';
+    $('saveNew').hidden = !target;
+  }
+  function read() {
+    return {
+      name: $('name').value, gradYear: +$('gradYear').value, gpa: readGpa(), gpaCum: $('gpaCum').value, sat: $('sat').value, act: $('act').value,
+      state: $('state').value, borough: $('borough').value, firstGen: $('firstGen').checked, income: $('income').value, major: $('major').value,
+      courses: readCourses(), ecs: ecs.slice(), colleges: cols.slice(),
+    };
+  }
+  function check(f) {
+    var g = f.gpa, any = [9, 10, 11, 12].some(function (k) { return String(g[k]).trim() !== ''; }) || String(f.gpaCum).trim() !== '';
+    if (!any) return 'Enter at least one yearly average (or the overall average).';
+    var bad = Array.prototype.filter.call(document.querySelectorAll('#f input[type=number]'), function (i) { return !i.disabled && !i.checkValidity(); });
+    if (bad.length) return 'Check the number in "' + (bad[0].parentNode.firstChild.textContent || '').trim() + '".';
+    if ($('colName').value.trim()) return 'Click "Add" next to the college you typed (or clear that box) first.';
+    return '';
+  }
+  function save(asNew) {
+    var f = read(), problem = check(f);
+    if (problem) { say(problem, 'bad'); return; }
+    var buttons = document.querySelectorAll('.actions button');
+    buttons.forEach(function (b) { b.disabled = true; });
+    say('Saving...');
+    google.script.run
+      .withSuccessHandler(function (r) {
+        buttons.forEach(function (b) { b.disabled = false; });
+        target = { row: r.row, name: r.name };
+        $('mode').textContent = 'Editing row ' + r.row;
+        $('save').textContent = 'Save row ' + r.row;
+        $('saveNew').hidden = false;
+        say('Saved ' + r.label + ' to row ' + r.row + '.' + (r.notes.length ? '\n\nTo check:\n• ' + r.notes.join('\n• ') : '') +
+          '\n\nNext: SITHS College Odds > Calculate odds.', r.notes.length ? '' : 'ok');
+      })
+      .withFailureHandler(function (e) { buttons.forEach(function (b) { b.disabled = false; }); say(String(e && e.message || e), 'bad'); })
+      .sidebarSaveStudent(f, asNew ? null : target);
+  }
+
+  $('f').addEventListener('submit', function (ev) { ev.preventDefault(); save(false); });
+  $('saveNew').addEventListener('click', function () { save(true); });
+  $('clear').addEventListener('click', function () { fill({}); say(''); });
+  $('addEc').addEventListener('click', function () { ecs.push({ type: 'activity', name: '', role: 'member', level: 'school', years: 1 }); renderEcs(); });
+  $('addCol').addEventListener('click', addCollege);
+  $('colName').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); addCollege(); } });
+  $('gradYear').addEventListener('change', function () { var keep = readCourses(); renderGpa(); renderCourses(keep); });
+  $('load').addEventListener('click', function () {
+    say('Loading the selected row...');
+    google.script.run
+      .withSuccessHandler(function (r) { if (r.error) { say(r.error, 'bad'); return; } fill(r.form, r); say('Loaded row ' + r.row + '.', 'ok'); })
+      .withFailureHandler(function (e) { say(String(e && e.message || e), 'bad'); })
+      .sidebarLoadSelected();
+  });
+
+  google.script.run
+    .withSuccessHandler(function (d) {
+      D = d;
+      var dl = $('colleges'); d.colleges.forEach(function (n) { dl.appendChild(el('option', { value: n })); });
+      var ml = $('majors'); d.majors.forEach(function (n) { ml.appendChild(el('option', { value: n })); });
+      options($('colPlan'), d.plans, 'RD');
+      $('loading').hidden = true; $('f').hidden = false;
+      if (d.selected) { fill(d.selected.form, d.selected); say('Loaded the selected row (' + d.selected.row + '). Edit and save, or Clear for a new student.'); }
+      else fill({});
+    })
+    .withFailureHandler(function (e) { $('loading').textContent = 'Could not load: ' + (e && e.message || e); })
+    .sidebarData();
+})();
+</script>
+</body>
+</html>

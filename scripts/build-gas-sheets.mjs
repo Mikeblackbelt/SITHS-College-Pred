@@ -49,6 +49,7 @@ for (const f of ['params.js', 'courses.js', 'model.js', 'csv.js', 'guidance.js']
 write('Code.js', rd('apps-script/sheets/Code.gs'));
 order.push('Code.js');
 write('appsscript.json', rd('apps-script/sheets/appsscript.json'));
+write('Sidebar.html', rd('apps-script/sheets/Sidebar.html')); // the student form (HtmlService file, not in the push order)
 
 const claspPath = path.join(out, '.clasp.json');
 let claspNote = 'no .clasp.json yet (run clasp create here, then build again)';

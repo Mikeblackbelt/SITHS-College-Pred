@@ -42,7 +42,7 @@ const today = new Date(2026, 11, 9);
 test('Code.gs adds only sh-prefixed helpers and leaves every model global alone', () => {
   for (const [k, v] of Object.entries(before)) assert.equal(G[k], v, `global ${k} was replaced`);
   const added = Object.keys(G).filter((k) => !(k in before));
-  const allowed = /^(sh|SH_)|^(onOpen|setUpSheets|calculateOdds|writeGuidance|menuFindScholarships|menuCheckScholarships|runScholarshipJobs|checkScholarshipJob|openDashboards|SITHS_CHANCE)$/;
+  const allowed = /^(sh|SH_)|^(onOpen|setUpSheets|calculateOdds|writeGuidance|menuFindScholarships|menuCheckScholarships|runScholarshipJobs|checkScholarshipJob|openDashboards|SITHS_CHANCE|addExampleStudents|menuStudentForm|sidebarData|sidebarLoadSelected|sidebarSaveStudent)$/;
   for (const k of added) assert.match(k, allowed, `unexpected global ${k}`);
   assert.deepEqual(Array.from(G.CSV_COLUMNS), HEADER);
 });
@@ -221,4 +221,73 @@ test('guidance still works when guidance.js loads before model.js (Apps Script f
   const rows = ctx.shGuidanceRows_(entries[0], ctx.shParams_(), today);
   assert.equal(typeof ctx.G_MODEL.predict, 'function');
   assert.ok(rows.some((r) => r[1] === 'GPA needed'));
+});
+
+test('readable headers map back to the CSV keys, and old key headers still work', () => {
+  const labels = Array.from(G.shHeaderLabels_());
+  assert.equal(labels[1], 'Class of');
+  assert.deepEqual(labels.map((h) => G.shHeaderKey_(h)), HEADER);
+  assert.equal(G.shHeaderKey_('  grade 9 AVG '), 'gpa_9');
+  assert.equal(G.shHeaderKey_('gradyear'), 'gradYear');
+  assert.equal(G.shHeaderKey_('race'), 'race');
+  const r = G.shRowToStudent_(labels, row({ name: 'Label Row', gradYear: 2028, gpa_9: 94, colleges: 'Cornell University|EA' }), 3);
+  assert.deepEqual(plain(r.errors), []);
+  assert.equal(r.student.collegeNames[0].plan, 'EA');
+  // a row in CSV order lands under the sheet's columns, wherever they are
+  assert.deepEqual(plain(G.shAlignRow_(['N', 2027], ['Notes', 'Class of', 'name'])), ['', 2027, 'N']);
+});
+
+test('example students: one per grade, years follow the school year, all parse with valid SITHS courses', () => {
+  const ex = G.shExampleRows_(today);
+  assert.deepEqual(plain(ex.map((r) => r[1])), [2027, 2028, 2029, 2030]);
+  assert.deepEqual(plain(G.shExampleRows_(new Date(2027, 7, 1)).map((r) => r[1])), [2028, 2029, 2030, 2031]);
+  ex.forEach((r, i) => {
+    assert.equal(r.length, HEADER.length);
+    const p = G.shRowToStudent_(HEADER, r, i + 2);
+    assert.deepEqual(plain(p.errors), [], r[0]);
+    assert.match(p.label, /^EXAMPLE /);
+    const issues = plain(G.scheduleIssues(p.student.courses));
+    assert.deepEqual(issues.filter((x) => /not in the SITHS course guide|offered only/.test(x)), [], r[0]);
+  });
+});
+
+test('the student form becomes a row and back without losing anything, and cannot inject separators or formulas', () => {
+  const form = {
+    name: 'Form | Student; one', gradYear: 2028, gpa: { 9: '95', 10: 96.5, 11: '', 12: '' }, gpaCum: '', sat: '1450', act: '',
+    state: 'nj', borough: 'Brooklyn', firstGen: true, income: '52000', major: 'Physics',
+    courses: [{ grade: 10, name: 'AP Physics 1' }, { grade: 10, name: 'AP Physics 1' }, { grade: 13, name: 'Nope' }, { grade: 11, name: 'AP US History' }],
+    ecs: [{ type: 'award', name: 'Science; fair', role: 'finalist', level: 'state', years: 3 }, { type: 'sport', name: 'Track', role: 'boss', level: 'mars', years: 9 }, { name: '  ' }],
+    colleges: [{ name: 'Cornell University', plan: 'ed' }, { name: 'Weird|U', plan: 'xx' }],
+  };
+  const r = G.shFormToRow_(form);
+  assert.equal(r.length, HEADER.length);
+  assert.equal(r[0], 'Form | Student; one', 'the name is not a list, so it keeps its characters');
+  assert.equal(r[9], 'NJ');
+  assert.equal(r[11], 'yes');
+  assert.equal(r[14], '10:AP Physics 1; 11:AP US History');
+  assert.equal(r[15], 'Science, fair|finalist|state||award; Track|member|school|4|sport');
+  assert.equal(r[16], 'Cornell University|ED; Weird,U|RD');
+  const p = G.shRowToStudent_(HEADER, r, 9);
+  assert.deepEqual(plain(p.errors), []);
+  const back = plain(G.shStudentToForm_(p.student, r[0]));
+  assert.equal(back.gradYear, 2028);
+  assert.deepEqual(back.gpa, { 9: 95, 10: 96.5, 11: '', 12: '' });
+  assert.equal(back.sat, 1450);
+  assert.equal(back.firstGen, true);
+  assert.deepEqual(back.courses, [{ grade: 10, name: 'AP Physics 1' }, { grade: 11, name: 'AP US History' }]);
+  assert.deepEqual(back.ecs[1], { type: 'sport', name: 'Track', role: 'member', level: 'school', years: 4 });
+  assert.deepEqual(G.shFormToRow_(back).slice(1), r.slice(1), 'round trip is stable');
+  // text that starts like a formula is neutralized when written to a cell
+  assert.equal(G.shSafe_(G.shFormToRow_({ name: '=HYPERLINK("x")', gradYear: 2027, gpaCum: 90 })[0]), '\'=HYPERLINK("x")');
+});
+
+test('the sidebar catalog lists colleges, SITHS courses, activity types and the four classes', () => {
+  const c = plain(G.shSidebarCatalog_(G.COLLEGES, today));
+  assert.deepEqual(c.classes.map((x) => x.grade), [12, 11, 10, 9]);
+  assert.equal(c.classes[0].label, 'Class of 2027 (seniors)');
+  assert.ok(c.colleges.includes('Cornell University'));
+  assert.ok(c.courses.some((x) => x.name === 'AP Physics 1' && x.ap));
+  assert.deepEqual(c.requirements[10].never, [['AP Physics 1', 'AP Computer Science Principles']]);
+  assert.ok(c.ecTypes.award.oneTime);
+  assert.deepEqual(c.plans, ['RD', 'ED', 'ED2', 'EA', 'EA2', 'REA', 'ROLL']);
 });
